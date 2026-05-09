@@ -179,11 +179,11 @@ class StateMachine:
         packet_loss_pct = 0  # Not tracking yet
 
         payload = struct.pack(
-            '<BBHHI',
+            '<BBHHB',
             self.state,
             self.continuity,
             self.battery_mv,
             arm_remaining_s,
-            packet_loss_pct
+            packet_loss_pct & 0xFF,
         )
         self.bt.send_packet(PKT_STATUS, payload)

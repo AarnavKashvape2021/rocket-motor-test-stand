@@ -5,6 +5,7 @@ Core 0: StateMachine update loop — drains queue, handles BT comms, manages sta
 """
 import _thread
 import time
+import struct
 from machine import SPI, Pin, Timer
 from config import *
 from ads1262 import ADS1262
@@ -35,9 +36,12 @@ def core1_adc_loop(adc: ADS1262) -> None:
                 timestamp_us = time.ticks_us()
                 
                 # Append to queue with lock
-                with _queue_lock:
+                _queue_lock.acquire()
+                try:
                     if len(sample_queue) < QUEUE_DEPTH:
                         sample_queue.append((timestamp_us, raw_counts))
+                finally:
+                    _queue_lock.release()
                 
                 # Small delay to prevent Core 0 starvation
                 time.sleep_ms(1)
@@ -78,22 +82,22 @@ def main() -> None:
     try:
         while True:
             # Drain sample queue and send PKT_DATA for each
-            with _queue_lock:
+            _queue_lock.acquire()
+            try:
                 while sample_queue:
                     timestamp_us, raw_counts = sample_queue.pop(0)
 
-                    # Apply calibration to get force
-                    force_n = raw_counts  # Will be calibrated by desktop app
-                    
-                    # Send PKT_DATA
+                    # Send PKT_DATA in the shared wire order:
+                    # [timestamp_us:uint32 LE][raw_adc:int32 LE][state:uint8]
                     payload = struct.pack(
-                        '<iB',
+                        '<IiB',
                         timestamp_us & 0xFFFFFFFF,
-                        state_machine.state
+                        raw_counts,
+                        state_machine.state,
                     )
-                    # Append raw ADC as int32
-                    payload += struct.pack('<i', raw_counts)
                     bt.send_packet(PKT_DATA, payload)
+            finally:
+                _queue_lock.release()
 
             # Send status heartbeat every 500ms
             now = time.ticks_ms()
@@ -103,9 +107,12 @@ def main() -> None:
 
             # Update state machine
             adc_sample = None
-            with _queue_lock:
+            _queue_lock.acquire()
+            try:
                 if sample_queue:
                     adc_sample = sample_queue[-1][1]  # Latest sample
+            finally:
+                _queue_lock.release()
             state_machine.update(adc_sample)
 
             # Feed watchdog
@@ -120,9 +127,6 @@ def main() -> None:
         leds.all_off()
         raise
 
-
-# Require struct for packet building
-import struct
 
 if __name__ == "__main__":
     main()
