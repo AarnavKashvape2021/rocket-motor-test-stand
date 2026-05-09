@@ -1,2 +1,40 @@
+# Local editor settings
 /.vscode/
+/.github/
+
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Test and tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Build and packaging outputs
+build/
+dist/
+*.egg-info/
+
+# Local logs and test outputs
+*.log
+*.csv
+*.dat
+
+# MicroPython tool state
+.pyboard*
+mpremote*
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Local workspace instruction file
 AGENTS.md

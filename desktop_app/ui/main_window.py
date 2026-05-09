@@ -3,9 +3,18 @@ Main application window. QMainWindow with tab widget.
 Tabs: Live | Calibration | Results | Settings
 Status bar shows: connection state | sample count | dropped packets | SPS.
 """
-from PyQt6.QtWidgets import QMainWindow, QTabWidget, QStatusBar, QLabel, QVBoxLayout, QWidget
-from PyQt6.QtCore import QTimer, Qt
-from core.comms import CommsThread, list_bt_ports
+import struct
+from PyQt6.QtWidgets import QMainWindow, QTabWidget, QStatusBar, QLabel, QVBoxLayout, QWidget, QToolBar
+from PyQt6.QtCore import QTimer
+from core.comms import CommsThread
+from core.config_shared import (
+    PKT_DATA,
+    PKT_STATUS,
+    CMD_TARE,
+    CMD_ARM,
+    CMD_FIRE,
+    CMD_DISARM,
+)
 from core.data_buffer import DataBuffer
 from ui.connect_panel import ConnectPanel
 from ui.live_plot import LivePlotWidget
@@ -46,18 +55,24 @@ class MainWindow(QMainWindow):
         self.results_panel = ResultsPanel()
 
         self.tabs.addTab(self.live_plot, "Live Test")
+        self.tabs.addTab(self.arm_panel, "Arm/Fire")
         self.tabs.addTab(self.calibration_panel, "Calibration")
         self.tabs.addTab(self.results_panel, "Results")
 
         # Create toolbar with connect panel
         self.connect_panel = ConnectPanel()
-        self.addToolBar(self.connect_panel)
+        self.connect_toolbar = QToolBar("Connection")
+        self.connect_toolbar.setMovable(False)
+        self.connect_toolbar.addWidget(self.connect_panel)
+        self.addToolBar(self.connect_toolbar)
 
         # Create status bar
         self.statusbar = QStatusBar()
         self.setStatusBar(self.statusbar)
         self.status_label = QLabel("Disconnected")
         self.statusbar.addWidget(self.status_label)
+        self.samples_label = QLabel("Samples: 0")
+        self.statusbar.addPermanentWidget(self.samples_label)
 
         # Connect signals
         self.connect_panel.connect_requested.connect(self._on_connect_requested)
@@ -99,33 +114,48 @@ class MainWindow(QMainWindow):
 
     def _on_packet_received(self, seq: int, pkt_type: int, payload: bytes) -> None:
         """Handle incoming packet from Pico."""
-        # Process based on packet type
-        # This will be implemented in the actual comms handling
-        pass
+        if pkt_type == PKT_DATA:
+            if len(payload) != 9:
+                return
+
+            timestamp_us, raw_adc, state = struct.unpack('<IiB', payload)
+            self.data_buffer.append(timestamp_us, raw_adc, self.calibration)
+            self.samples_label.setText(f"Samples: {self.data_buffer.count}")
+            self.status_label.setText(f"Connected ✓ | State: {state}")
+            return
+
+        if pkt_type == PKT_STATUS:
+            if len(payload) != 7:
+                return
+
+            state, continuity, battery_mv, arm_remaining_s, packet_loss_pct = struct.unpack('<BBHHB', payload)
+            self.arm_panel.update_status(state, continuity)
+            self.status_label.setText(
+                f"Connected ✓ | State: {state} | Arm: {arm_remaining_s}s | Batt: {battery_mv}mV | Loss: {packet_loss_pct}%"
+            )
+            return
 
     def _on_arm_requested(self, window_s: int) -> None:
         """Send ARM command to Pico."""
         if self.comms_thread:
-            import struct
             payload = struct.pack('<H', window_s)
-            self.comms_thread.send_command(0x11, payload)  # CMD_ARM
+            self.comms_thread.send_command(CMD_ARM, payload)
 
     def _on_fire_requested(self, pulse_ms: int) -> None:
         """Send FIRE command to Pico."""
         if self.comms_thread:
-            import struct
             payload = struct.pack('<H', pulse_ms)
-            self.comms_thread.send_command(0x12, payload)  # CMD_FIRE
+            self.comms_thread.send_command(CMD_FIRE, payload)
 
     def _on_disarm_requested(self) -> None:
         """Send DISARM command to Pico."""
         if self.comms_thread:
-            self.comms_thread.send_command(0x13, b'')  # CMD_DISARM
+            self.comms_thread.send_command(CMD_DISARM, b'')
 
     def _on_tare_requested(self) -> None:
         """Send TARE command to Pico."""
         if self.comms_thread:
-            self.comms_thread.send_command(0x10, b'')  # CMD_TARE
+            self.comms_thread.send_command(CMD_TARE, b'')
 
     def _on_update_timer(self) -> None:
         """Update GUI at regular interval."""
