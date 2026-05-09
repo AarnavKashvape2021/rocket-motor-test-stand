@@ -23,23 +23,39 @@ class ArmPanel(QWidget):
     def __init__(self):
         """Initialize arm panel."""
         super().__init__()
-        layout = QVBoxLayout()
+        self.setObjectName("armPanel")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(4, 4, 4, 4)
+        layout.setSpacing(12)
+
+        # Header summary
+        header = QHBoxLayout()
+        header.setSpacing(8)
+        self.state_chip = QLabel("IDLE")
+        self.state_chip.setObjectName("armStateChipIdle")
+        self.continuity_chip = QLabel("UNKNOWN")
+        self.continuity_chip.setObjectName("armContinuityChipUnknown")
+        self.arm_window_chip = QLabel(f"Arm window: {DEFAULT_ARM_WINDOW_S}s")
+        self.arm_window_chip.setObjectName("armMetaChip")
+        header.addWidget(self.state_chip)
+        header.addWidget(self.continuity_chip)
+        header.addWidget(self.arm_window_chip)
+        header.addStretch()
+        layout.addLayout(header)
 
         # Status group
         status_group = QGroupBox("System Status")
         status_layout = QVBoxLayout()
 
         self.status_label = QLabel("IDLE")
-        self.status_label.setStyleSheet("font-size: 14px; font-weight: bold; color: green;")
+        self.status_label.setObjectName("armStatusLabel")
         status_layout.addWidget(self.status_label)
 
         # Continuity indicator
         cont_layout = QHBoxLayout()
         cont_layout.addWidget(QLabel("Continuity:"))
         self.continuity_badge = QLabel("UNKNOWN")
-        self.continuity_badge.setStyleSheet(
-            "background-color: gray; color: white; padding: 5px; border-radius: 3px;"
-        )
+        self.continuity_badge.setObjectName("armContinuityBadge")
         cont_layout.addWidget(self.continuity_badge)
         cont_layout.addStretch()
         status_layout.addLayout(cont_layout)
@@ -87,19 +103,19 @@ class ArmPanel(QWidget):
         button_layout = QHBoxLayout()
 
         self.arm_btn = QPushButton("ARM")
-        self.arm_btn.setStyleSheet("background-color: #FFA500; color: white; font-weight: bold;")
+        self.arm_btn.setObjectName("armButton")
         self.arm_btn.clicked.connect(self._on_arm)
         self.arm_btn.setEnabled(False)
         button_layout.addWidget(self.arm_btn)
 
         self.fire_btn = QPushButton("FIRE")
-        self.fire_btn.setStyleSheet("background-color: red; color: white; font-weight: bold;")
+        self.fire_btn.setObjectName("fireButton")
         self.fire_btn.clicked.connect(self._on_fire)
         self.fire_btn.setEnabled(False)
         button_layout.addWidget(self.fire_btn)
 
         self.disarm_btn = QPushButton("DISARM")
-        self.disarm_btn.setStyleSheet("background-color: gray; color: white;")
+        self.disarm_btn.setObjectName("disarmButton")
         self.disarm_btn.clicked.connect(self._on_disarm)
         self.disarm_btn.setEnabled(False)
         button_layout.addWidget(self.disarm_btn)
@@ -117,6 +133,7 @@ class ArmPanel(QWidget):
         # State tracking
         self.current_state = STATE_IDLE
         self.current_continuity = CONT_UNKNOWN
+        self._apply_card_state(STATE_IDLE, CONT_UNKNOWN)
 
     def update_status(self, state: int, continuity: int) -> None:
         """Update displayed status."""
@@ -139,9 +156,9 @@ class ArmPanel(QWidget):
             STATE_FAULT: "purple",
         }
         self.status_label.setText(state_names.get(state, "UNKNOWN"))
-        self.status_label.setStyleSheet(
-            f"font-size: 14px; font-weight: bold; color: {state_colors.get(state, 'black')};"
-        )
+        self.status_label.setProperty("stateColor", state_colors.get(state, 'black'))
+        self.state_chip.setText(state_names.get(state, "UNKNOWN"))
+        self.state_chip.setObjectName(self._state_chip_name(state))
 
         # Update continuity badge
         continuity_names = {
@@ -157,10 +174,9 @@ class ArmPanel(QWidget):
             CONT_SHORT: "red",
         }
         self.continuity_badge.setText(continuity_names.get(continuity, "?"))
-        self.continuity_badge.setStyleSheet(
-            f"background-color: {continuity_colors.get(continuity, 'gray')}; "
-            f"color: white; padding: 5px; border-radius: 3px;"
-        )
+        self.continuity_chip.setText(continuity_names.get(continuity, "?"))
+        self.continuity_chip.setObjectName(self._continuity_chip_name(continuity))
+        self.arm_window_chip.setText(f"Arm window: {DEFAULT_ARM_WINDOW_S}s")
 
         # Update button states
         self.arm_btn.setEnabled(
@@ -168,6 +184,8 @@ class ArmPanel(QWidget):
         )
         self.fire_btn.setEnabled(state == STATE_ARMED)
         self.disarm_btn.setEnabled(state in (STATE_ARMED, STATE_COOLDOWN))
+
+        self._refresh_dynamic_styles()
 
     def _on_arm(self) -> None:
         """Handle ARM button click."""
@@ -187,3 +205,32 @@ class ArmPanel(QWidget):
         """Update timer callback."""
         # Could update countdown bar here
         pass
+
+    def _state_chip_name(self, state: int) -> str:
+        """Map a state to a themed chip object name."""
+        return {
+            STATE_IDLE: "armStateChipIdle",
+            STATE_ARMED: "armStateChipArmed",
+            STATE_FIRING: "armStateChipFiring",
+            STATE_COOLDOWN: "armStateChipCooldown",
+            STATE_FAULT: "armStateChipFault",
+        }.get(state, "armStateChipIdle")
+
+    def _continuity_chip_name(self, continuity: int) -> str:
+        """Map a continuity value to a themed chip object name."""
+        return {
+            CONT_UNKNOWN: "armContinuityChipUnknown",
+            CONT_GOOD: "armContinuityChipGood",
+            CONT_OPEN: "armContinuityChipOpen",
+            CONT_SHORT: "armContinuityChipShort",
+        }.get(continuity, "armContinuityChipUnknown")
+
+    def _refresh_dynamic_styles(self) -> None:
+        """Refresh chip styles after state changes."""
+        for widget in (self.state_chip, self.continuity_chip, self.status_label):
+            widget.style().unpolish(widget)
+            widget.style().polish(widget)
+
+    def _apply_card_state(self, state: int, continuity: int) -> None:
+        """Apply the initial card state without changing behavior."""
+        self.update_status(state, continuity)
