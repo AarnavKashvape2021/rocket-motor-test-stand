@@ -18,7 +18,10 @@ class CalibrationPanel(QWidget):
     def __init__(self):
         """Initialize calibration panel."""
         super().__init__()
-        layout = QVBoxLayout()
+        self.setObjectName("calibrationPanel")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(4, 4, 4, 4)
+        layout.setSpacing(12)
 
         # Info text
         info = QLabel(
@@ -27,6 +30,7 @@ class CalibrationPanel(QWidget):
             "2. Place a known weight on the cell\n"
             "3. Enter the weight and click SET SPAN"
         )
+        info.setObjectName("panelHelpText")
         layout.addWidget(info)
 
         # Step 1: Tare
@@ -34,8 +38,10 @@ class CalibrationPanel(QWidget):
         tare_layout = QVBoxLayout()
         self.tare_btn = QPushButton("TARE (Zero Load Cell)")
         self.tare_btn.clicked.connect(self._on_tare)
+        self.tare_btn.setObjectName("primaryPanelButton")
         tare_layout.addWidget(self.tare_btn)
         self.tare_status = QLabel("Not tared")
+        self.tare_status.setObjectName("panelStatusText")
         tare_layout.addWidget(self.tare_status)
         tare_group.setLayout(tare_layout)
         layout.addWidget(tare_group)
@@ -56,9 +62,11 @@ class CalibrationPanel(QWidget):
 
         self.span_btn = QPushButton("SET SPAN")
         self.span_btn.clicked.connect(self._on_span)
+        self.span_btn.setObjectName("secondaryPanelButton")
         span_layout.addWidget(self.span_btn)
 
         self.span_status = QLabel("Not calibrated")
+        self.span_status.setObjectName("panelStatusText")
         span_layout.addWidget(self.span_status)
 
         span_group.setLayout(span_layout)
@@ -68,7 +76,7 @@ class CalibrationPanel(QWidget):
         reading_group = QGroupBox("Live Force Reading")
         reading_layout = QVBoxLayout()
         self.force_label = QLabel("— N")
-        self.force_label.setStyleSheet("font-size: 16px; font-weight: bold;")
+        self.force_label.setObjectName("liveForceLabel")
         reading_layout.addWidget(self.force_label)
         reading_group.setLayout(reading_layout)
         layout.addWidget(reading_group)

@@ -21,11 +21,14 @@ class ResultsPanel(QWidget):
     def __init__(self):
         """Initialize results panel."""
         super().__init__()
-        layout = QVBoxLayout()
+        self.setObjectName("resultsPanel")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(4, 4, 4, 4)
+        layout.setSpacing(12)
 
         # Title
         title = QLabel("Test Results")
-        title.setStyleSheet("font-size: 16px; font-weight: bold;")
+        title.setObjectName("resultsTitle")
         layout.addWidget(title)
 
         # Results group
@@ -33,18 +36,23 @@ class ResultsPanel(QWidget):
         results_layout = QFormLayout()
 
         self.motor_class_label = QLabel("—")
+        self.motor_class_label.setObjectName("resultsValue")
         results_layout.addRow("Motor Class:", self.motor_class_label)
 
         self.impulse_label = QLabel("— Ns")
+        self.impulse_label.setObjectName("resultsValue")
         results_layout.addRow("Total Impulse:", self.impulse_label)
 
         self.peak_thrust_label = QLabel("— N")
+        self.peak_thrust_label.setObjectName("resultsValue")
         results_layout.addRow("Peak Thrust:", self.peak_thrust_label)
 
         self.avg_thrust_label = QLabel("— N")
+        self.avg_thrust_label.setObjectName("resultsValue")
         results_layout.addRow("Average Thrust:", self.avg_thrust_label)
 
         self.burn_time_label = QLabel("— s")
+        self.burn_time_label.setObjectName("resultsValue")
         results_layout.addRow("Burn Time:", self.burn_time_label)
 
         results_group.setLayout(results_layout)
@@ -55,18 +63,25 @@ class ResultsPanel(QWidget):
         self.results_plot.setLabel('bottom', 'Time', units='s')
         self.results_plot.setLabel('left', 'Thrust', units='N')
         self.results_plot.setTitle('Final Thrust Curve')
-        self.results_curve = self.results_plot.plot(pen=pg.mkPen(color='blue', width=2))
+        self.results_curve = self.results_plot.plot(pen=pg.mkPen(color='#56cfe1', width=2.5))
         self.results_plot.showGrid(True, True, alpha=0.3)
+        self.results_plot.setBackground('#0f1720')
+        self.results_plot.getPlotItem().getAxis('left').setPen(pg.mkPen('#93a7bd'))
+        self.results_plot.getPlotItem().getAxis('bottom').setPen(pg.mkPen('#93a7bd'))
+        self.results_plot.getPlotItem().getAxis('left').setTextPen(pg.mkPen('#dbe7f3'))
+        self.results_plot.getPlotItem().getAxis('bottom').setTextPen(pg.mkPen('#dbe7f3'))
         layout.addWidget(self.results_plot)
 
         # Export buttons
         button_layout = QHBoxLayout()
         self.csv_btn = QPushButton("Export CSV")
         self.csv_btn.clicked.connect(self._on_export_csv)
+        self.csv_btn.setObjectName("secondaryPanelButton")
         button_layout.addWidget(self.csv_btn)
 
         self.eng_btn = QPushButton("Export .ENG (OpenRocket)")
         self.eng_btn.clicked.connect(self._on_export_eng)
+        self.eng_btn.setObjectName("primaryPanelButton")
         button_layout.addWidget(self.eng_btn)
 
         button_layout.addStretch()

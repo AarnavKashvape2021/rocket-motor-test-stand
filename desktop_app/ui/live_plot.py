@@ -4,9 +4,11 @@ Displays last PLOT_WINDOW_S seconds of data. Refreshed at 30Hz by MainWindow tim
 """
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtWidgets import QWidget, QVBoxLayout
+from PyQt6.QtWidgets import QFrame, QWidget, QVBoxLayout
 from PyQt6.QtCore import Qt
 from core.config_shared import *
+
+pg.setConfigOptions(antialias=True)
 
 
 class LivePlotWidget(QWidget):
@@ -22,10 +24,15 @@ class LivePlotWidget(QWidget):
         """
         super().__init__(parent)
         self.buffer = buffer
+        self.setObjectName("livePlotPanel")
 
         # Create layout
-        layout = QVBoxLayout()
-        self.setLayout(layout)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(4, 4, 4, 4)
+        layout.setSpacing(10)
+
+        title_row = QVBoxLayout()
+        self.title_label = QWidget()
 
         # Create pyqtgraph plot
         self.plot_widget = pg.PlotWidget()
@@ -37,12 +44,19 @@ class LivePlotWidget(QWidget):
 
         # Plot line
         self.curve = self.plot_widget.plot(
-            pen=pg.mkPen(color='blue', width=2),
+            pen=pg.mkPen(color='#56cfe1', width=2.5),
             name='Thrust'
         )
 
         # Enable grid
         self.plot_widget.showGrid(True, True, alpha=0.3)
+        self.plot_widget.setBackground('#0f1720')
+        self.plot_widget.getPlotItem().setTitle("Live Thrust Curve", color="#f4f7fb", size="12pt")
+        self.plot_widget.getPlotItem().getAxis('left').setPen(pg.mkPen('#93a7bd'))
+        self.plot_widget.getPlotItem().getAxis('bottom').setPen(pg.mkPen('#93a7bd'))
+        self.plot_widget.getPlotItem().getAxis('left').setTextPen(pg.mkPen('#dbe7f3'))
+        self.plot_widget.getPlotItem().getAxis('bottom').setTextPen(pg.mkPen('#dbe7f3'))
+        self.plot_widget.getPlotItem().setContentsMargins(10, 10, 10, 10)
 
     def update_plot(self) -> None:
         """Update plot with latest data."""
