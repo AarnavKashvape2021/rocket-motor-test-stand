@@ -5,7 +5,7 @@
 // scale is stored multiplied by 1e9 to avoid float serialization loss,
 // identical to the CMD_SET_CALIB / CMD_GET_CALIB wire protocol.
 //
-// Requires: ArduinoJson v7, LittleFS (both available in Earle Philhower arduino-pico).
+// Requires: LittleFS (built into Earle Philhower arduino-pico).
 
 #include <Arduino.h>
 #include "config.h"

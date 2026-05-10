@@ -5,7 +5,9 @@
 #include "comms.h"
 
 void BTComms::begin() {
-    SerialBT.begin(BT_DEVICE_NAME);
+    // rp2040 SerialBT API uses begin(baud). Device name is set separately.
+    SerialBT.setName(BT_DEVICE_NAME);
+    SerialBT.begin(115200);
     _seqCounter = 0;
     _rxHead     = 0;
     _rxTail     = 0;
@@ -13,7 +15,8 @@ void BTComms::begin() {
 }
 
 bool BTComms::isConnected() {
-    _connected = SerialBT.connected();
+    // SerialBT exposes connection state via operator bool(), not connected().
+    _connected = (bool)SerialBT;
     return _connected;
 }
 

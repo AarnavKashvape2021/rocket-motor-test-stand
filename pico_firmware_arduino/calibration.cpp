@@ -1,18 +1,41 @@
 // calibration.cpp — LittleFS-backed calibration load/save.
-// Requires ArduinoJson v7 (JsonDocument API) and LittleFS.
+// Stores a tiny JSON document without external JSON dependencies.
 
 #include "calibration.h"
 #include <LittleFS.h>
-#include <Arduino_JSON.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 static constexpr char CAL_FILE[] = "/cal.json";
 static bool _fsMounted = false;
 
 static bool _ensureMount() {
     if (_fsMounted) return true;
-    // LittleFS.begin(formatOnFail): format if partition is blank on first use.
-    _fsMounted = LittleFS.begin(true);
+    // rp2040 LittleFS API is begin() with no arguments.
+    _fsMounted = LittleFS.begin();
     return _fsMounted;
+}
+
+static bool _parseCalJson(const char* text, int32_t& offset, int32_t& scaleX1e9) {
+    // Accepts: {"offset":123,"scale_x1e9":456} with arbitrary spaces/newlines.
+    const char* offKey = strstr(text, "\"offset\"");
+    const char* sxKey  = strstr(text, "\"scale_x1e9\"");
+    if (!offKey || !sxKey) return false;
+
+    const char* offColon = strchr(offKey, ':');
+    const char* sxColon  = strchr(sxKey, ':');
+    if (!offColon || !sxColon) return false;
+
+    char* end = nullptr;
+    long offVal = strtol(offColon + 1, &end, 10);
+    if (end == offColon + 1) return false;
+    long sxVal = strtol(sxColon + 1, &end, 10);
+    if (end == sxColon + 1) return false;
+
+    offset = (int32_t)offVal;
+    scaleX1e9 = (int32_t)sxVal;
+    return true;
 }
 
 Calibration loadCalibration() {
@@ -23,14 +46,24 @@ Calibration loadCalibration() {
     File f = LittleFS.open(CAL_FILE, "r");
     if (!f) return cal;  // File doesn't exist yet
 
-    JsonDocument doc;
-    DeserializationError err = deserializeJson(doc, f);
+    const size_t n = f.size();
+    if (n == 0 || n > 255) {
+        f.close();
+        return cal;
+    }
+
+    char buf[256];
+    size_t readN = f.readBytes(buf, n);
     f.close();
 
-    if (err) return cal;  // Corrupt JSON → return defaults
+    if (readN != n) return cal;
+    buf[n] = '\0';
 
-    cal.offset = doc["offset"]     | (int32_t)0;
-    int32_t sx = doc["scale_x1e9"] | (int32_t)1000000000;  // default 1.0 * 1e9
+    int32_t offset = 0;
+    int32_t sx = 1000000000;
+    if (!_parseCalJson(buf, offset, sx)) return cal;
+
+    cal.offset = offset;
     cal.scale  = (float)sx / 1e9f;
 
     return cal;
@@ -42,10 +75,12 @@ void saveCalibration(const Calibration& cal) {
     File f = LittleFS.open(CAL_FILE, "w");
     if (!f) return;
 
-    JsonDocument doc;
-    doc["offset"]     = cal.offset;
-    doc["scale_x1e9"] = (int32_t)(cal.scale * 1e9f);
-
-    serializeJson(doc, f);
+    const int32_t sx = (int32_t)(cal.scale * 1e9f);
+    char out[96];
+    const int len = snprintf(out, sizeof(out), "{\"offset\":%ld,\"scale_x1e9\":%ld}\n",
+                             (long)cal.offset, (long)sx);
+    if (len > 0) {
+        f.write((const uint8_t*)out, (size_t)len);
+    }
     f.close();
 }
