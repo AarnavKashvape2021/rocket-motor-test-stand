@@ -7,6 +7,13 @@
 ## Primary References
 - Read [plan.md](plan.md) first. It is the authoritative implementation spec.
 - Read [Hardware Ref.md](Hardware%20Ref.md) before any hardware-facing firmware changes.
+- Read [PIN_REFERENCE.md](PIN_REFERENCE.md) for GPIO pin mappings and constraints.
+
+## Pin Configuration
+- **All GPIO pins are centralized:** `pico_firmware/config.py` and `pico_firmware_arduino/config.h`
+- **Never hardcode pin numbers** in module code. Always import from config.
+- **When changing pins:** update both config files, verify safety constraints, rebuild both targets
+- See [PIN_REFERENCE.md](PIN_REFERENCE.md) for the complete pin map and change procedures
 
 ## What To Build
 - Follow the exact structure and module boundaries defined in [plan.md](plan.md):

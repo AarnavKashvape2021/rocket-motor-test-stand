@@ -1,17 +1,44 @@
 # config.py - ORBIT Motor Test Stand Configuration
-# All constants imported from here across firmware
+# ==============================================================================
+# ALL PIN ASSIGNMENTS IN ONE PLACE
+# ==============================================================================
+# This is the ONLY file where pin numbers should be defined.
+# All firmware modules import from here using: from config import *
+#
+# Raspberry Pi Pico 2W physical pin assignments:
+#   GPIO  0: SPI_MISO   (ADS1262 DOUT/DRDY)
+#   GPIO  1: SPI_CS     (ADS1262 Chip Select)
+#   GPIO  2: SPI_SCK    (ADS1262 Serial Clock)
+#   GPIO  3: SPI_MOSI   (ADS1262 Serial Data In)
+#   GPIO  4: ADS_START  (ADS1262 START/SYNC)
+#   GPIO  5: ADS_RESET  (ADS1262 RESET, active LOW)
+#   GPIO  6: ADS_DRDY   (ADS1262 Data Ready interrupt)
+#   GPIO 10: MOSFET     (Ignition control, HIGH = fire, LOW = safe)
+#   GPIO 14: LED_RED    (ARM status indicator)
+#   GPIO 15: LED_GREEN  (SAFE status indicator)
+#   GPIO 16: LED_BLUE   (Bluetooth connected indicator)
+#   GPIO 17: BUZZER     (Audio feedback)
+#   GPIO 26: CONTINUITY (ADC0 — sense igniter continuity)
+#
+# TO CHANGE A PIN: Edit the value below, then rebuild both firmware targets.
+# ==============================================================================
 
-# ── Pico GPIO Pin Assignments ──────────────────────────────────────────────
+# ── SPI Bus Pins (ADS1262 data acquisition) ────────────────────────────────
 SPI_MISO        = 0    # ADS1262 DOUT/DRDY
 SPI_CS          = 1    # ADS1262 CS (active LOW)
 SPI_SCK         = 2    # ADS1262 SCLK
 SPI_MOSI        = 3    # ADS1262 DIN
+
+# ── ADS1262 Control Pins ───────────────────────────────────────────────────
 ADS_START_PIN   = 4    # ADS1262 START/SYNC
 ADS_RESET_PIN   = 5    # ADS1262 RESET (active LOW)
 ADS_DRDY_PIN    = 6    # ADS1262 DRDY interrupt line
-MOSFET_GATE_PIN = 10   # Ignition MOSFET gate (HIGH = fire)
+
+# ── Ignition & Continuity ──────────────────────────────────────────────────
+MOSFET_GATE_PIN = 10   # Ignition MOSFET gate (HIGH = fire, default LOW = SAFE)
 CONTINUITY_PIN  = 26   # ADC0 — voltage divider sense point
 
+# ── Status Indicators ──────────────────────────────────────────────────────
 LED_RED_PIN     = 14   # ARM status LED
 LED_GREEN_PIN   = 15   # SAFE status LED
 LED_BLUE_PIN    = 16   # Bluetooth connected LED

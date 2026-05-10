@@ -1,6 +1,30 @@
 #pragma once
 // config.h — All constants, mirroring pico_firmware/config.py exactly.
 // Target: Raspberry Pi Pico 2W (RP2350) with Earle Philhower arduino-pico core.
+//
+// ==============================================================================
+// ALL PIN ASSIGNMENTS IN ONE PLACE
+// ==============================================================================
+// This is the ONLY file where pin numbers should be defined.
+// All C++ modules include this header and reference pins via these constants.
+//
+// Raspberry Pi Pico 2W physical pin assignments:
+//   GPIO  0: SPI_MISO_PIN   (ADS1262 DOUT/DRDY)
+//   GPIO  1: SPI_CS_PIN     (ADS1262 Chip Select)
+//   GPIO  2: SPI_SCK_PIN    (ADS1262 Serial Clock)
+//   GPIO  3: SPI_MOSI_PIN   (ADS1262 Serial Data In)
+//   GPIO  4: ADS_START_PIN  (ADS1262 START/SYNC)
+//   GPIO  5: ADS_RESET_PIN  (ADS1262 RESET, active LOW)
+//   GPIO  6: ADS_DRDY_PIN   (ADS1262 Data Ready interrupt)
+//   GPIO 10: MOSFET_GATE_PIN (Ignition control, HIGH = fire, LOW = safe)
+//   GPIO 14: LED_RED_PIN    (ARM status indicator)
+//   GPIO 15: LED_GREEN_PIN  (SAFE status indicator)
+//   GPIO 16: LED_BLUE_PIN   (Bluetooth connected indicator)
+//   GPIO 17: BUZZER_PIN     (Audio feedback)
+//   GPIO 26: CONTINUITY_PIN (ADC0 — sense igniter continuity)
+//
+// TO CHANGE A PIN: Edit the constexpr below, then rebuild.
+// ==============================================================================
 
 #ifndef ARDUINO_RASPBERRY_PI_PICO_2W
 #  error "This firmware requires the 'Raspberry Pi Pico 2W' board (Earle Philhower core). BT Classic SPP is only available on the Pico 2W."
@@ -9,17 +33,22 @@
 #include <Arduino.h>
 #include <stdint.h>
 
-// ── Pico GPIO Pin Assignments ──────────────────────────────────────────────
+// ── SPI Bus Pins (ADS1262 data acquisition) ────────────────────────────────
 constexpr uint8_t SPI_MISO_PIN    = 0;   // ADS1262 DOUT/DRDY
 constexpr uint8_t SPI_CS_PIN      = 1;   // ADS1262 CS (active LOW)
 constexpr uint8_t SPI_SCK_PIN     = 2;   // ADS1262 SCLK
 constexpr uint8_t SPI_MOSI_PIN    = 3;   // ADS1262 DIN
+
+// ── ADS1262 Control Pins ───────────────────────────────────────────────────
 constexpr uint8_t ADS_START_PIN   = 4;   // ADS1262 START/SYNC
 constexpr uint8_t ADS_RESET_PIN   = 5;   // ADS1262 RESET (active LOW)
 constexpr uint8_t ADS_DRDY_PIN    = 6;   // ADS1262 DRDY interrupt line
-constexpr uint8_t MOSFET_GATE_PIN = 10;  // Ignition MOSFET gate (HIGH = fire)
+
+// ── Ignition & Continuity ──────────────────────────────────────────────────
+constexpr uint8_t MOSFET_GATE_PIN = 10;  // Ignition MOSFET gate (HIGH = fire, default LOW = SAFE)
 constexpr uint8_t CONTINUITY_PIN  = 26;  // ADC0 — voltage divider sense point
 
+// ── Status Indicators ──────────────────────────────────────────────────────
 constexpr uint8_t LED_RED_PIN     = 14;  // ARM status LED
 constexpr uint8_t LED_GREEN_PIN   = 15;  // SAFE status LED
 constexpr uint8_t LED_BLUE_PIN    = 16;  // Bluetooth connected LED

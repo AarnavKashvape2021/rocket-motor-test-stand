@@ -7,6 +7,19 @@
   Do not deviate from the state machine, pin assignments, or packet protocol.
 -->
 
+## Pin Configuration Management
+
+**All GPIO pins are defined in a single, centralized location:**
+- **MicroPython:** `pico_firmware/config.py` (lines 22–44)
+- **Arduino:** `pico_firmware_arduino/config.h` (lines 34–48)
+
+**To change pins:**
+1. Edit the pin number in the appropriate config file
+2. Update both files to keep them in sync
+3. Rebuild both firmware targets
+
+**See [PIN_REFERENCE.md](PIN_REFERENCE.md) for a complete pin map and constraints.**
+
 ---
 
 ## Project Structure
