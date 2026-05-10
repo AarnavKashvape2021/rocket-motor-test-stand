@@ -5,9 +5,14 @@
 #include "comms.h"
 
 void BTComms::begin() {
+#if ORBIT_USE_SERIALBT
     // rp2040 SerialBT API uses begin(baud). Device name is set separately.
     SerialBT.setName(BT_DEVICE_NAME);
     SerialBT.begin(115200);
+#else
+    // Fallback transport when BT Classic is disabled: USB CDC Serial.
+    Serial.begin(115200);
+#endif
     _seqCounter = 0;
     _rxHead     = 0;
     _rxTail     = 0;
@@ -15,20 +20,34 @@ void BTComms::begin() {
 }
 
 bool BTComms::isConnected() {
+#if ORBIT_USE_SERIALBT
     // SerialBT exposes connection state via operator bool(), not connected().
     _connected = (bool)SerialBT;
+#else
+    // USB CDC can stream without strict connection semantics.
+    _connected = true;
+#endif
     return _connected;
 }
 
 // ── Receive path ───────────────────────────────────────────────────────────
 
 void BTComms::_drainSerial() {
+#if ORBIT_USE_SERIALBT
     while (SerialBT.available()) {
         uint16_t next = (_rxHead + 1) % RX_BUF_SIZE;
         if (next == _rxTail) break;  // Buffer full; stop draining to avoid overwrite
         _rxBuf[_rxHead] = (uint8_t)SerialBT.read();
         _rxHead = next;
     }
+#else
+    while (Serial.available()) {
+        uint16_t next = (_rxHead + 1) % RX_BUF_SIZE;
+        if (next == _rxTail) break;
+        _rxBuf[_rxHead] = (uint8_t)Serial.read();
+        _rxHead = next;
+    }
+#endif
 }
 
 uint16_t _rxBufUsed(uint16_t head, uint16_t tail) {
@@ -131,7 +150,13 @@ void BTComms::sendPacket(uint8_t pktType, const uint8_t* payload, uint8_t payloa
     uint8_t  crcH = (uint8_t)(crc >> 8);     // CRC_H — sent second
 
     // Write in one burst to minimise BT fragmentation
+#if ORBIT_USE_SERIALBT
     SerialBT.write(scratch, 5 + payloadLen);
     SerialBT.write(crcL);
     SerialBT.write(crcH);
+#else
+    Serial.write(scratch, 5 + payloadLen);
+    Serial.write(crcL);
+    Serial.write(crcH);
+#endif
 }

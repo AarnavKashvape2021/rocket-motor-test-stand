@@ -1,6 +1,7 @@
 #pragma once
 // comms.h — Bluetooth Classic SPP communication layer.
 // Uses SerialBT (BTstack via Earle Philhower arduino-pico) for BT Classic SPP.
+// If Bluetooth Classic is not enabled in board settings, falls back to USB Serial.
 //
 // Packet wire format (identical to desktop_app/core/comms.py):
 //   [0xAA][SEQ_H][SEQ_L][TYPE][LEN][...PAYLOAD...][CRC_L][CRC_H]
@@ -9,9 +10,17 @@
 //   All multi-byte payload fields are little-endian.
 
 #include <Arduino.h>
-#include <SerialBT.h>
 #include "config.h"
 #include "crc16.h"
+
+// Auto-detect BT Classic availability from board build flags.
+// If unavailable, compile with USB Serial transport so firmware still builds.
+#if defined(ENABLE_CLASSIC) && ENABLE_CLASSIC
+#define ORBIT_USE_SERIALBT 1
+#include <SerialBT.h>
+#else
+#define ORBIT_USE_SERIALBT 0
+#endif
 
 // Maximum supported payload size (must fit in RX ring buffer between framing bytes)
 constexpr uint8_t MAX_PAYLOAD_LEN = 64;
