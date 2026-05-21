@@ -1,6 +1,7 @@
 # Local editor settings
 /.vscode/
 /.github/
+/.claude/
 
 # Python bytecode and caches
 __pycache__/
