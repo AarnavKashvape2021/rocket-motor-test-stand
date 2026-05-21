@@ -3,7 +3,6 @@ Post-test motor analysis.
 All functions operate on numpy arrays (timestamps_s, force_n).
 """
 import numpy as np
-from scipy.signal import find_peaks
 from core.config_shared import *
 
 # NAR/TRA motor class boundaries (Newton-seconds)
@@ -31,7 +30,6 @@ def detect_burn_window(timestamps_s: np.ndarray, force_n: np.ndarray,
     peak_force = np.max(force_n)
     threshold_force = peak_force * threshold_pct
 
-    # Find first and last indices above threshold
     above_threshold = force_n >= threshold_force
     indices = np.where(above_threshold)[0]
 
@@ -57,12 +55,13 @@ def total_impulse(timestamps_s: np.ndarray, force_n: np.ndarray,
     return float(impulse)
 
 
-def peak_thrust(force_n: np.ndarray, start_idx: int, end_idx: int) -> tuple[float, float]:
+def peak_thrust(timestamps_s: np.ndarray, force_n: np.ndarray,
+                start_idx: int, end_idx: int) -> tuple[float, float]:
     """
-    Get peak thrust and its timestamp offset.
+    Get peak thrust and the time at which it occurs.
 
     Returns:
-        (peak_force_n, time_offset_s)
+        (peak_force_n, peak_time_s)
     """
     if start_idx >= end_idx:
         return 0.0, 0.0
@@ -70,8 +69,9 @@ def peak_thrust(force_n: np.ndarray, start_idx: int, end_idx: int) -> tuple[floa
     f = force_n[start_idx:end_idx + 1]
     peak_force = float(np.max(f))
     peak_idx = int(np.argmax(f)) + start_idx
+    peak_time_s = float(timestamps_s[peak_idx])
 
-    return peak_force, peak_idx
+    return peak_force, peak_time_s
 
 
 def average_thrust(force_n: np.ndarray, start_idx: int, end_idx: int) -> float:
@@ -96,9 +96,6 @@ def classify_motor(impulse_ns: float) -> str:
     """
     Classify motor by total impulse (NAR/TRA classification).
 
-    Args:
-        impulse_ns: total impulse in Newton-seconds
-
     Returns:
         Motor class letter (e.g., "F", "G", etc.)
     """
@@ -106,7 +103,6 @@ def classify_motor(impulse_ns: float) -> str:
         if impulse_ns < threshold_ns:
             return cls_letter
 
-    # Beyond O class
     return "O+"
 
 
@@ -120,7 +116,7 @@ def run_full_analysis(timestamps_s: np.ndarray, force_n: np.ndarray) -> dict:
     start_idx, end_idx = detect_burn_window(timestamps_s, force_n)
 
     impulse_ns = total_impulse(timestamps_s, force_n, start_idx, end_idx)
-    peak_f, _ = peak_thrust(force_n, start_idx, end_idx)
+    peak_f, peak_t = peak_thrust(timestamps_s, force_n, start_idx, end_idx)
     avg_f = average_thrust(force_n, start_idx, end_idx)
     burn_s = burn_time(timestamps_s, start_idx, end_idx)
     motor_class = classify_motor(impulse_ns)
@@ -128,6 +124,7 @@ def run_full_analysis(timestamps_s: np.ndarray, force_n: np.ndarray) -> dict:
     return {
         'total_impulse_ns': impulse_ns,
         'peak_thrust_n': peak_f,
+        'peak_thrust_time_s': peak_t,
         'average_thrust_n': avg_f,
         'burn_time_s': burn_s,
         'motor_class': motor_class,

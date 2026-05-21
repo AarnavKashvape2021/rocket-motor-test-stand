@@ -2,27 +2,17 @@
 ADS1262 32-bit delta-sigma ADC driver for MicroPython on Raspberry Pi Pico 2W.
 SPI interface, 7200 SPS default, PGA gain x32, internal 2.5V reference.
 CRC verification on every read. Raises ValueError on CRC mismatch.
+
+RDATA1 response with INTERFACE_CRC_ENABLED (0x04):
+  Bits[2:1] = 10 → CRC-16 mode, no STATUS byte.
+  Wire layout: [DATA3][DATA2][DATA1][DATA0][CRC_H][CRC_L] = 6 bytes.
+  DATA is signed 32-bit big-endian. CRC computed over the 4 data bytes.
 """
 import struct
 import time
 from machine import SPI, Pin
 from config import *
-
-
-def crc16(data: bytes) -> int:
-    """
-    CRC-16/CCITT (poly=0x1021, init=0xFFFF).
-    Identical to desktop implementation.
-    """
-    crc = 0xFFFF
-    for byte in data:
-        crc ^= (byte << 8)
-        for _ in range(8):
-            crc <<= 1
-            if crc & 0x10000:
-                crc ^= 0x1021
-            crc &= 0xFFFF
-    return crc
+from utils import crc16
 
 
 class ADS1262:
@@ -63,6 +53,9 @@ class ADS1262:
             miso=Pin(SPI_MISO),
         )
 
+        # Track current SPS code so calibration can restore it
+        self.current_rate_code = 2  # DR_7200 = SPS code 2
+
         time.sleep(0.1)
         self.reset()
         time.sleep(0.1)
@@ -82,7 +75,7 @@ class ADS1262:
         return result
 
     def _spi_write_read(self, write_data: bytes, read_length: int) -> bytes:
-        """Write then read via SPI."""
+        """Write command then read response via SPI (CS held low for full transaction)."""
         self.cs_pin.value(0)
         self.spi.write(write_data)
         result = self.spi.read(read_length)
@@ -114,7 +107,7 @@ class ADS1262:
         - PGA gain x32
         - 7200 SPS data rate
         - Differential input AIN0/AIN1
-        - Hardware CRC enabled
+        - Hardware CRC-16 enabled (no STATUS byte)
         """
         # MODE2: set DR and gain
         mode2_value = (DR_7200 << 4) | GAIN_32
@@ -126,51 +119,47 @@ class ADS1262:
         # REFMUX: internal 2.5V reference
         self._write_register(REG_REFMUX, 0x00)
 
-        # INTERFACE: enable CRC
+        # INTERFACE: CRC-16 enabled (bits[2:1]=10), no STATUS byte
         self._write_register(REG_INTERFACE, INTERFACE_CRC_ENABLED)
+
+        # IDACMUX / IDACMAG: IDACs off
+        self._write_register(REG_IDACMUX, 0xFF)
+        self._write_register(REG_IDACMAG, 0x00)
+
+        self.current_rate_code = 2  # DR_7200
 
     def read_data(self) -> int:
         """
         Read one 32-bit ADC sample.
-        Waits for DRDY, then reads 3 data bytes + 2 CRC bytes.
+        Waits for DRDY, then reads 6 bytes: DATA(4, big-endian) + CRC_H + CRC_L.
         Returns signed 32-bit integer.
 
         Raises:
             ValueError: if CRC mismatch.
+            RuntimeError: if DRDY timeout.
         """
-        # Wait for DRDY to go LOW
-        timeout = 1000  # ms
+        # Wait for DRDY to go LOW (active LOW = data ready)
+        timeout_ms = 1000
         start = time.ticks_ms()
         while self.drdy_pin.value() == 1:
-            if time.ticks_diff(time.ticks_ms(), start) > timeout:
+            if time.ticks_diff(time.ticks_ms(), start) > timeout_ms:
                 raise RuntimeError("ADS1262 DRDY timeout")
+            time.sleep_us(10)  # yield between polls
 
-        # Read 3 bytes of data + 2 bytes of CRC
+        # Read 6 bytes: [DATA3][DATA2][DATA1][DATA0][CRC_H][CRC_L]
         cmd = bytes([CMD_RDATA1])
-        response = self._spi_write_read(cmd, 5)
+        response = self._spi_write_read(cmd, 6)
 
-        # Parse: 3 bytes data (MSB first), 2 bytes CRC
-        data_bytes = response[0:3]
-        crc_bytes = response[3:5]
-
-        # Verify CRC over the 3 data bytes
+        # Verify CRC-16 over the 4 data bytes; chip sends CRC_H then CRC_L
+        data_bytes = response[0:4]
         calculated_crc = crc16(data_bytes)
-        received_crc = (crc_bytes[1] << 8) | crc_bytes[0]
+        received_crc = (response[4] << 8) | response[5]
 
         if calculated_crc != received_crc:
             raise ValueError(f"ADS1262 CRC mismatch: {calculated_crc:04x} != {received_crc:04x}")
 
-        # Convert 3 bytes to signed 32-bit integer
-        # Data is 24-bit signed, so extend to 32-bit
-        raw_24 = (data_bytes[0] << 16) | (data_bytes[1] << 8) | data_bytes[2]
-
-        # Sign extend from 24-bit to 32-bit
-        if raw_24 & 0x800000:
-            raw_32 = raw_24 | 0xFF000000
-            raw_32 = struct.unpack('i', struct.pack('I', raw_32))[0]
-        else:
-            raw_32 = raw_24
-
+        # Decode signed 32-bit big-endian
+        raw_32 = struct.unpack('>i', data_bytes)[0]
         return raw_32
 
     def start_continuous(self) -> None:
@@ -194,3 +183,4 @@ class ADS1262:
         dr_code, _ = SPS_CODE_MAP[sps_code]
         mode2_value = (dr_code << 4) | GAIN_32
         self._write_register(REG_MODE2, mode2_value)
+        self.current_rate_code = sps_code

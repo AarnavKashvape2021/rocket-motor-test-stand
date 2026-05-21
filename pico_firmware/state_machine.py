@@ -7,43 +7,32 @@ import time
 from config import *
 from ignition import Ignition
 from comms import BTComms, build_packet, parse_packet
-from calibration import load_calibration, apply_calibration
+from calibration import load_calibration, apply_calibration, save_calibration
 from leds import LEDs
-from watchdog import feed_watchdog
 
 
 class StateMachine:
     """Main state machine for test stand operation."""
 
     def __init__(self, bt: BTComms, ignition: Ignition, leds: LEDs):
-        """
-        Initialize state machine.
-
-        Args:
-            bt: BTComms instance
-            ignition: Ignition instance
-            leds: LEDs instance
-        """
         self.bt = bt
         self.ignition = ignition
         self.leds = leds
 
         self.state = STATE_IDLE
         self.continuity = CONT_UNKNOWN
-        self.battery_mv = 4200  # Dummy value for now
+        self.battery_mv = 4200  # Placeholder — no battery ADC implemented yet
 
-        # Calibration data
         self.calibration = load_calibration()
 
-        # Arm window timeout
         self.arm_time = None
         self.arm_window_s = DEFAULT_ARM_WINDOW_S
-
-        # Fire pulse time
         self.fire_pulse_ms = DEFAULT_FIRE_PULSE_MS
 
-        # Last BT activity timestamp
         self.last_bt_activity = time.ticks_ms()
+
+        # Rate-limit continuity checks to 10 Hz (every 100 ms)
+        self._last_cont_check_ms = 0
 
     def update(self, adc_sample: int | None) -> None:
         """
@@ -52,62 +41,63 @@ class StateMachine:
         Args:
             adc_sample: latest raw ADC count from Core 1 (or None if none available)
         """
-        # Feed hardware watchdog
-        feed_watchdog()
-
-        # Update LED/buzzer display
         self.leds.update_status(self.state, self.continuity, self.battery_mv)
 
-        # Check BT dropout
+        # BT dropout watchdog
         now = time.ticks_ms()
         if self.bt.is_connected():
             self.last_bt_activity = now
         else:
             elapsed_s = time.ticks_diff(now, self.last_bt_activity) / 1000.0
-            if elapsed_s > BT_DROPOUT_DISARM_S and self.state == STATE_ARMED:
+            if elapsed_s > BT_DROPOUT_DISARM_S and self.state in (STATE_ARMED, STATE_FIRING):
                 self._force_safe()
                 self.state = STATE_IDLE
 
-        # Check continuity
-        self.continuity = self.ignition.check_continuity()
+        # Continuity check at 10 Hz to avoid monopolising Core 0 ADC time
+        if time.ticks_diff(now, self._last_cont_check_ms) >= 100:
+            self.continuity = self.ignition.check_continuity()
+            self._last_cont_check_ms = now
 
-        # Process BT commands
+        # Process incoming BT command
         pkt = self.bt.recv_packet()
         if pkt:
             seq, pkt_type, payload = pkt
-            self._handle_command(pkt_type, payload)
-            # Send ACK
-            ack_payload = struct.pack('<HB', seq, ACK_OK)
+            accepted = self._handle_command(pkt_type, payload)
+            ack_code = ACK_OK if accepted else ACK_REJECTED
+            ack_payload = struct.pack('<HB', seq, ack_code)
             self.bt.send_packet(PKT_ACK, ack_payload)
 
-        # State machine logic
+        # State machine transitions
         if self.state == STATE_IDLE:
-            pass  # Waiting for ARM command
+            pass
 
         elif self.state == STATE_ARMED:
-            # Check auto-disarm timeout
             if self.arm_time is not None:
                 elapsed_s = time.ticks_diff(now, self.arm_time) / 1000.0
                 if elapsed_s > self.arm_window_s:
+                    self._force_safe()
                     self.state = STATE_IDLE
                     self._send_status()
 
         elif self.state == STATE_FIRING:
-            # Check if fire pulse is complete
             if not self.ignition.is_firing():
+                self._force_safe()  # defensive: ensure gate LOW regardless of timer race
                 self.state = STATE_COOLDOWN
 
         elif self.state == STATE_COOLDOWN:
-            # Cooldown complete immediately; return to idle
             self.state = STATE_IDLE
             self._send_status()
 
         elif self.state == STATE_FAULT:
-            # Fault state; wait for disarm command
             pass
 
-    def _handle_command(self, pkt_type: int, payload: bytes) -> None:
-        """Process a command packet."""
+    def _handle_command(self, pkt_type: int, payload: bytes) -> bool:
+        """
+        Process a command packet.
+
+        Returns:
+            True if the command was accepted and acted on, False if rejected.
+        """
         if pkt_type == CMD_ARM:
             if len(payload) >= 2 and self.state == STATE_IDLE and self.continuity == CONT_GOOD:
                 self.arm_window_s = struct.unpack('<H', payload[0:2])[0]
@@ -116,6 +106,8 @@ class StateMachine:
                 self.state = STATE_ARMED
                 self.arm_time = time.ticks_ms()
                 self._send_status()
+                return True
+            return False
 
         elif pkt_type == CMD_FIRE:
             if len(payload) >= 2 and self.state == STATE_ARMED:
@@ -126,23 +118,26 @@ class StateMachine:
                 self.state = STATE_FIRING
                 self.ignition.fire(pulse_ms)
                 self._send_status()
+                return True
+            return False
 
         elif pkt_type == CMD_DISARM:
             if self.state in (STATE_ARMED, STATE_COOLDOWN):
                 self._force_safe()
                 self.state = STATE_IDLE
                 self._send_status()
+                return True
+            return False
 
         elif pkt_type == CMD_TARE:
-            # Tare not implemented yet in this version
-            pass
+            # Tare requires ADS1262 access — deferred; accepted for future implementation
+            return True
 
         elif pkt_type == CMD_SET_RATE:
-            if len(payload) >= 1:
-                sps_code = payload[0]
-                if sps_code in SPS_CODE_MAP:
-                    # Rate change deferred to main.py ADS1262 setup
-                    pass
+            # Rate change requires cross-core synchronisation — deferred
+            if len(payload) >= 1 and payload[0] in SPS_CODE_MAP:
+                return True
+            return False
 
         elif pkt_type == CMD_SET_CALIB:
             if len(payload) >= 8:
@@ -152,21 +147,22 @@ class StateMachine:
                     'offset': offset,
                     'scale': scale_x1e9 / 1e9
                 }
-                # Save to flash
-                from calibration import save_calibration
                 save_calibration(self.calibration)
+                return True
+            return False
 
         elif pkt_type == CMD_GET_CALIB:
-            # Send calibration response
             offset = self.calibration['offset']
             scale_x1e9 = int(self.calibration['scale'] * 1e9)
-            payload = struct.pack('<ii', offset, scale_x1e9)
-            self.bt.send_packet(PKT_CALIB_RESP, payload)
+            resp_payload = struct.pack('<ii', offset, scale_x1e9)
+            self.bt.send_packet(PKT_CALIB_RESP, resp_payload)
+            return True
+
+        return False
 
     def _force_safe(self) -> None:
-        """Emergency safe: stop fire, go to safe state."""
+        """Pull gate LOW immediately. Does NOT change self.state — caller is responsible."""
         self.ignition.force_safe()
-        self.state = STATE_IDLE
 
     def _send_status(self) -> None:
         """Send a PKT_STATUS heartbeat."""

@@ -2,15 +2,19 @@
 Ignition control panel widget.
 Safety rules (ENFORCE ALL OF THESE):
   - ARM button: only enabled when state=IDLE AND continuity=CONT_GOOD AND connected
-  - FIRE button: only enabled when state=ARMED
-  - DISARM button: always available
+  - FIRE button: only enabled when state=ARMED AND connected
+  - DISARM button: always available when armed or in cooldown
   - Continuity indicator: coloured badge (green/red/orange/grey).
 """
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                               QLabel, QProgressBar, QSpinBox, QGroupBox)
-from PyQt6.QtCore import QTimer, pyqtSignal, Qt
-from PyQt6.QtGui import QColor
-from core.config_shared import *
+from PyQt6.QtCore import QTimer, pyqtSignal
+from core.config_shared import (
+    STATE_IDLE, STATE_ARMED, STATE_FIRING, STATE_COOLDOWN, STATE_FAULT,
+    CONT_UNKNOWN, CONT_GOOD, CONT_OPEN, CONT_SHORT,
+    DEFAULT_ARM_WINDOW_S, DEFAULT_FIRE_PULSE_MS,
+    state_label, continuity_label,
+)
 
 
 class ArmPanel(QWidget):
@@ -21,14 +25,13 @@ class ArmPanel(QWidget):
     disarm_requested = pyqtSignal()
 
     def __init__(self):
-        """Initialize arm panel."""
         super().__init__()
         self.setObjectName("armPanel")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 4)
         layout.setSpacing(12)
 
-        # Header summary
+        # Header chips
         header = QHBoxLayout()
         header.setSpacing(8)
         self.state_chip = QLabel("IDLE")
@@ -46,12 +49,10 @@ class ArmPanel(QWidget):
         # Status group
         status_group = QGroupBox("System Status")
         status_layout = QVBoxLayout()
-
         self.status_label = QLabel("IDLE")
         self.status_label.setObjectName("armStatusLabel")
         status_layout.addWidget(self.status_label)
 
-        # Continuity indicator
         cont_layout = QHBoxLayout()
         cont_layout.addWidget(QLabel("Continuity:"))
         self.continuity_badge = QLabel("UNKNOWN")
@@ -59,11 +60,10 @@ class ArmPanel(QWidget):
         cont_layout.addWidget(self.continuity_badge)
         cont_layout.addStretch()
         status_layout.addLayout(cont_layout)
-
         status_group.setLayout(status_layout)
         layout.addWidget(status_group)
 
-        # Arm window spinner
+        # Arm window
         arm_group = QGroupBox("Arm Configuration")
         arm_layout = QVBoxLayout()
         arm_row = QHBoxLayout()
@@ -78,7 +78,7 @@ class ArmPanel(QWidget):
         arm_group.setLayout(arm_layout)
         layout.addWidget(arm_group)
 
-        # Fire window spinner
+        # Fire pulse
         fire_group = QGroupBox("Fire Configuration")
         fire_layout = QVBoxLayout()
         fire_row = QHBoxLayout()
@@ -93,7 +93,7 @@ class ArmPanel(QWidget):
         fire_group.setLayout(fire_layout)
         layout.addWidget(fire_group)
 
-        # Countdown progress bar (hidden by default)
+        # Countdown bar (hidden until armed)
         self.countdown_bar = QProgressBar()
         self.countdown_bar.setMaximum(100)
         self.countdown_bar.setVisible(False)
@@ -101,7 +101,6 @@ class ArmPanel(QWidget):
 
         # Control buttons
         button_layout = QHBoxLayout()
-
         self.arm_btn = QPushButton("ARM")
         self.arm_btn.setObjectName("armButton")
         self.arm_btn.clicked.connect(self._on_arm)
@@ -122,115 +121,67 @@ class ArmPanel(QWidget):
 
         layout.addLayout(button_layout)
         layout.addStretch()
-
         self.setLayout(layout)
 
-        # Update timer
-        self.update_timer = QTimer()
-        self.update_timer.timeout.connect(self._on_timer)
-        self.update_timer.start(100)
-
-        # State tracking
+        # Tracking
         self.current_state = STATE_IDLE
         self.current_continuity = CONT_UNKNOWN
-        self._apply_card_state(STATE_IDLE, CONT_UNKNOWN)
+        self._connected = False
+        self.update_status(STATE_IDLE, CONT_UNKNOWN, connected=False)
 
-    def update_status(self, state: int, continuity: int) -> None:
-        """Update displayed status."""
+    def update_status(self, state: int, continuity: int, *, connected: bool = False) -> None:
+        """Update displayed status and button enable states."""
         self.current_state = state
         self.current_continuity = continuity
+        self._connected = connected
 
-        # Update status label
-        state_names = {
-            STATE_IDLE: "IDLE",
-            STATE_ARMED: "ARMED ⚠",
-            STATE_FIRING: "FIRING 🔥",
-            STATE_COOLDOWN: "COOLDOWN",
-            STATE_FAULT: "FAULT ❌",
-        }
-        state_colors = {
-            STATE_IDLE: "green",
-            STATE_ARMED: "orange",
-            STATE_FIRING: "red",
-            STATE_COOLDOWN: "blue",
-            STATE_FAULT: "purple",
-        }
-        self.status_label.setText(state_names.get(state, "UNKNOWN"))
-        self.status_label.setProperty("stateColor", state_colors.get(state, 'black'))
-        self.state_chip.setText(state_names.get(state, "UNKNOWN"))
+        self.status_label.setText(state_label(state, decorative=True))
+        self.state_chip.setText(state_label(state, decorative=True))
         self.state_chip.setObjectName(self._state_chip_name(state))
 
-        # Update continuity badge
-        continuity_names = {
-            CONT_UNKNOWN: "UNKNOWN",
-            CONT_GOOD: "GOOD ✓",
-            CONT_OPEN: "OPEN ✗",
-            CONT_SHORT: "SHORT ✗",
-        }
-        continuity_colors = {
-            CONT_UNKNOWN: "gray",
-            CONT_GOOD: "green",
-            CONT_OPEN: "orange",
-            CONT_SHORT: "red",
-        }
-        self.continuity_badge.setText(continuity_names.get(continuity, "?"))
-        self.continuity_chip.setText(continuity_names.get(continuity, "?"))
+        self.continuity_badge.setText(continuity_label(continuity, decorative=True))
+        self.continuity_chip.setText(continuity_label(continuity, decorative=True))
         self.continuity_chip.setObjectName(self._continuity_chip_name(continuity))
         self.arm_window_chip.setText(f"Arm window: {DEFAULT_ARM_WINDOW_S}s")
 
-        # Update button states
+        # ARM requires idle state, good continuity, AND an active connection
         self.arm_btn.setEnabled(
-            state == STATE_IDLE and continuity == CONT_GOOD
+            connected and state == STATE_IDLE and continuity == CONT_GOOD
         )
-        self.fire_btn.setEnabled(state == STATE_ARMED)
+        self.fire_btn.setEnabled(connected and state == STATE_ARMED)
         self.disarm_btn.setEnabled(state in (STATE_ARMED, STATE_COOLDOWN))
 
-        self._refresh_dynamic_styles()
+        self._refresh_chip_styles()
 
     def _on_arm(self) -> None:
-        """Handle ARM button click."""
         self.arm_requested.emit(self.arm_window_spin.value())
         self.countdown_bar.setVisible(True)
 
     def _on_fire(self) -> None:
-        """Handle FIRE button click."""
         self.fire_requested.emit(self.fire_pulse_spin.value())
 
     def _on_disarm(self) -> None:
-        """Handle DISARM button click."""
         self.disarm_requested.emit()
         self.countdown_bar.setVisible(False)
 
-    def _on_timer(self) -> None:
-        """Update timer callback."""
-        # Could update countdown bar here
-        pass
-
     def _state_chip_name(self, state: int) -> str:
-        """Map a state to a themed chip object name."""
         return {
-            STATE_IDLE: "armStateChipIdle",
-            STATE_ARMED: "armStateChipArmed",
-            STATE_FIRING: "armStateChipFiring",
+            STATE_IDLE:     "armStateChipIdle",
+            STATE_ARMED:    "armStateChipArmed",
+            STATE_FIRING:   "armStateChipFiring",
             STATE_COOLDOWN: "armStateChipCooldown",
-            STATE_FAULT: "armStateChipFault",
+            STATE_FAULT:    "armStateChipFault",
         }.get(state, "armStateChipIdle")
 
     def _continuity_chip_name(self, continuity: int) -> str:
-        """Map a continuity value to a themed chip object name."""
         return {
             CONT_UNKNOWN: "armContinuityChipUnknown",
-            CONT_GOOD: "armContinuityChipGood",
-            CONT_OPEN: "armContinuityChipOpen",
-            CONT_SHORT: "armContinuityChipShort",
+            CONT_GOOD:    "armContinuityChipGood",
+            CONT_OPEN:    "armContinuityChipOpen",
+            CONT_SHORT:   "armContinuityChipShort",
         }.get(continuity, "armContinuityChipUnknown")
 
-    def _refresh_dynamic_styles(self) -> None:
-        """Refresh chip styles after state changes."""
+    def _refresh_chip_styles(self) -> None:
         for widget in (self.state_chip, self.continuity_chip, self.status_label):
             widget.style().unpolish(widget)
             widget.style().polish(widget)
-
-    def _apply_card_state(self, state: int, continuity: int) -> None:
-        """Apply the initial card state without changing behavior."""
-        self.update_status(state, continuity)

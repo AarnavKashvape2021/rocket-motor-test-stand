@@ -4,7 +4,6 @@ Stores offset (int32) and scale (float) to Pico flash as JSON.
 Cal file path: /cal.json
 """
 import json
-import os
 import time
 from ads1262 import ADS1262
 from config import *
@@ -39,25 +38,34 @@ def save_calibration(cal: dict) -> None:
         json.dump(cal, f)
 
 
+def _collect_samples(adc: ADS1262, count: int) -> list:
+    """
+    Switch to low-SPS calibration rate, collect `count` samples, restore rate.
+    Returns list of raw ADC int32 samples (CRC errors skipped silently).
+    Raises RuntimeError if no valid samples collected.
+    """
+    original_rate = adc.current_rate_code
+    adc.set_data_rate(CAL_RATE_CODE)
+    time.sleep(0.5)  # allow settling after rate change
+
+    samples = []
+    try:
+        for _ in range(count):
+            try:
+                samples.append(adc.read_data())
+            except ValueError:
+                pass  # CRC error; skip sample
+    finally:
+        adc.set_data_rate(original_rate)  # always restore, even on DRDY timeout
+    return samples
+
+
 def perform_tare(adc: ADS1262) -> int:
     """
     Zero the load cell. Collects CAL_SAMPLE_COUNT readings at low SPS
     and returns the average offset (raw ADC counts at 0 load).
     """
-    original_rate = 2  # Assume we're running at 7200 SPS normally
-    adc.set_data_rate(CAL_RATE_CODE)
-    time.sleep(0.5)
-
-    samples = []
-    for _ in range(CAL_SAMPLE_COUNT):
-        try:
-            raw = adc.read_data()
-            samples.append(raw)
-        except ValueError:
-            # CRC error, skip
-            pass
-    
-    adc.set_data_rate(original_rate)
+    samples = _collect_samples(adc, CAL_SAMPLE_COUNT)
 
     if not samples:
         raise RuntimeError("Tare failed: no valid samples")
@@ -74,19 +82,7 @@ def perform_span(adc: ADS1262, known_force_n: float, offset: int) -> float:
 
     Returns the scale factor (force per count).
     """
-    original_rate = 2
-    adc.set_data_rate(CAL_RATE_CODE)
-    time.sleep(0.5)
-
-    samples = []
-    for _ in range(CAL_SAMPLE_COUNT):
-        try:
-            raw = adc.read_data()
-            samples.append(raw)
-        except ValueError:
-            pass
-
-    adc.set_data_rate(original_rate)
+    samples = _collect_samples(adc, CAL_SAMPLE_COUNT)
 
     if not samples:
         raise RuntimeError("Span calibration failed: no valid samples")

@@ -50,14 +50,11 @@ DEFAULT_FIRE_PULSE_MS   = 2000    # MOSFET on-time in ms
 
 # ── Load Cell Constants ────────────────────────────────────────────────────
 LOADCELL_CAPACITY_KG    = 300     # Rudrra RSL-301-300KG
-LOADCELL_FULLSCALE_MV   = 6.6     # 6.6 mV at full scale
+LOADCELL_FULLSCALE_MV   = 2.000 * 3.3   # sensitivity_mv_per_v * excitation_v = 6.6 mV
 
 
 def crc16(data: bytes) -> int:
-    """
-    CRC-16/CCITT (poly=0x1021, init=0xFFFF).
-    Identical to firmware implementation.
-    """
+    """CRC-16/CCITT (poly=0x1021, init=0xFFFF)."""
     crc = 0xFFFF
     for byte in data:
         crc ^= (byte << 8)
@@ -67,3 +64,35 @@ def crc16(data: bytes) -> int:
                 crc ^= 0x1021
             crc &= 0xFFFF
     return crc
+
+
+_STATE_LABELS = {
+    STATE_IDLE:     ("IDLE",     "IDLE"),
+    STATE_ARMED:    ("ARMED",    "ARMED ⚠"),
+    STATE_FIRING:   ("FIRING",   "FIRING \U0001f525"),
+    STATE_COOLDOWN: ("COOLDOWN", "COOLDOWN"),
+    STATE_FAULT:    ("FAULT",    "FAULT ❌"),
+}
+
+_CONTINUITY_LABELS = {
+    CONT_UNKNOWN: ("UNKNOWN",  "UNKNOWN"),
+    CONT_GOOD:    ("CONT GOOD", "GOOD ✓"),
+    CONT_OPEN:    ("OPEN",     "OPEN ✗"),
+    CONT_SHORT:   ("SHORT",    "SHORT ✗"),
+}
+
+
+def state_label(state: int, *, decorative: bool = False) -> str:
+    """Human-readable state name. decorative=True adds emoji/symbols for chip labels."""
+    entry = _STATE_LABELS.get(state)
+    if entry is None:
+        return f"STATE {state:#04x}"
+    return entry[1] if decorative else entry[0]
+
+
+def continuity_label(continuity: int, *, decorative: bool = False) -> str:
+    """Human-readable continuity label. decorative=True adds symbols for chip labels."""
+    entry = _CONTINUITY_LABELS.get(continuity)
+    if entry is None:
+        return "CONTINUITY"
+    return entry[1] if decorative else entry[0]

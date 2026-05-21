@@ -24,6 +24,17 @@ from core.config_shared import (
     CMD_ARM,
     CMD_FIRE,
     CMD_DISARM,
+    STATE_IDLE,
+    STATE_ARMED,
+    STATE_FIRING,
+    STATE_COOLDOWN,
+    STATE_FAULT,
+    CONT_UNKNOWN,
+    CONT_GOOD,
+    CONT_OPEN,
+    CONT_SHORT,
+    state_label,
+    continuity_label,
 )
 from core.data_buffer import DataBuffer
 from ui.connect_panel import ConnectPanel
@@ -37,20 +48,24 @@ class MainWindow(QMainWindow):
     """Main application window."""
 
     def __init__(self):
-        """Initialize main window and all components."""
         super().__init__()
         self.setWindowTitle("ORBIT Motor Test Stand")
         self.setGeometry(100, 100, 1200, 800)
         self.setObjectName("mainWindow")
 
-        # Initialize data buffer
         self.data_buffer = DataBuffer()
         self.calibration = {'offset': 0, 'scale': 1.0}
-
-        # Comms thread (initially None, created on connection)
         self.comms_thread = None
 
-        # Create central widget and layout
+        # Cached state from incoming packets — updated by packets, read by timer
+        self._connected = False
+        self._latest_state = STATE_IDLE
+        self._latest_continuity = CONT_UNKNOWN
+        self._latest_battery_mv = 0
+        self._latest_arm_remaining_s = 0
+        self._latest_packet_loss_pct = 0
+
+        # Central widget
         central_widget = QWidget()
         central_widget.setObjectName("mainSurface")
         self.setCentralWidget(central_widget)
@@ -58,7 +73,7 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(12)
 
-        # Create header surface
+        # Header card
         header_card = QFrame()
         header_card.setObjectName("headerCard")
         header_layout = QHBoxLayout(header_card)
@@ -92,15 +107,13 @@ class MainWindow(QMainWindow):
         self.arm_state_chip.setObjectName("statusChipMuted")
         chip_column.addWidget(self.arm_state_chip)
         header_layout.addLayout(chip_column)
-
         layout.addWidget(header_card)
 
-        # Create tab widget
+        # Tabs
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
         layout.addWidget(self.tabs)
 
-        # Create tab panels
         self.live_plot = LivePlotWidget(self.data_buffer)
         self.arm_panel = ArmPanel()
         self.calibration_panel = CalibrationPanel()
@@ -111,7 +124,7 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.calibration_panel, "Calibration")
         self.tabs.addTab(self.results_panel, "Results")
 
-        # Create toolbar with connect panel
+        # Toolbar
         self.connect_panel = ConnectPanel()
         self.connect_toolbar = QToolBar("Connection")
         self.connect_toolbar.setObjectName("connectionToolbar")
@@ -119,7 +132,7 @@ class MainWindow(QMainWindow):
         self.connect_toolbar.addWidget(self.connect_panel)
         self.addToolBar(self.connect_toolbar)
 
-        # Create status bar
+        # Status bar
         self.statusbar = QStatusBar()
         self.setStatusBar(self.statusbar)
         self.status_label = QLabel("Disconnected")
@@ -131,7 +144,7 @@ class MainWindow(QMainWindow):
 
         self._apply_modern_theme()
 
-        # Connect signals
+        # Signals
         self.connect_panel.connect_requested.connect(self._on_connect_requested)
         self.connect_panel.disconnect_requested.connect(self._on_disconnect_requested)
         self.arm_panel.arm_requested.connect(self._on_arm_requested)
@@ -139,13 +152,13 @@ class MainWindow(QMainWindow):
         self.arm_panel.disarm_requested.connect(self._on_disarm_requested)
         self.calibration_panel.tare_requested.connect(self._on_tare_requested)
 
-        # Update timer for GUI refresh
+        # GUI refresh timer — all label updates happen here, not in packet handler
         self.update_timer = QTimer()
         self.update_timer.timeout.connect(self._on_update_timer)
         self.update_timer.start(33)  # ~30 Hz
 
     def _apply_modern_theme(self) -> None:
-        """Apply a cohesive industrial-style theme to the application window."""
+        """Apply industrial dark theme."""
         self.setStyleSheet(
             """
             #mainWindow {
@@ -200,6 +213,8 @@ class MainWindow(QMainWindow):
                 padding: 7px 12px;
                 border-radius: 999px;
                 font-size: 9.5pt;
+                font-weight: 600;
+            }
             QLabel#connectStatusDisconnected,
             QLabel#armContinuityChipUnknown {
                 background: #242c36;
@@ -261,8 +276,6 @@ class MainWindow(QMainWindow):
                 background: transparent;
                 color: #dbe7f3;
                 padding: 0;
-            }
-                font-weight: 600;
             }
             QLabel#statusChipMuted {
                 background: #18212c;
@@ -410,7 +423,6 @@ class MainWindow(QMainWindow):
         )
 
     def _on_connect_requested(self, port: str) -> None:
-        """Handle connect request."""
         if self.comms_thread and self.comms_thread.isRunning():
             self.comms_thread.stop()
 
@@ -420,117 +432,101 @@ class MainWindow(QMainWindow):
         self.comms_thread.start()
 
     def _on_disconnect_requested(self) -> None:
-        """Handle disconnect request."""
         if self.comms_thread:
             self.comms_thread.stop()
             self.comms_thread = None
 
     def _on_connection_changed(self, connected: bool) -> None:
-        """Update UI when connection state changes."""
-        if connected:
-            self.status_label.setText("Connected")
-            self.status_label.setObjectName("statusBarText")
-            self.connection_chip.setText("Connected")
-            self.connection_chip.setObjectName("statusChipConnected")
-        else:
-            self.status_label.setText("Disconnected")
-            self.status_label.setObjectName("statusBarText")
-            self.connection_chip.setText("Disconnected")
-            self.connection_chip.setObjectName("statusChipDisconnected")
-
-        self.connection_chip.style().unpolish(self.connection_chip)
-        self.connection_chip.style().polish(self.connection_chip)
-        self.status_label.style().unpolish(self.status_label)
-        self.status_label.style().polish(self.status_label)
+        """Store connection state; UI update happens in the 30 Hz timer."""
+        self._connected = connected
+        self.arm_panel.update_status(
+            self._latest_state, self._latest_continuity, connected=connected
+        )
 
     def _on_packet_received(self, seq: int, pkt_type: int, payload: bytes) -> None:
-        """Handle incoming packet from Pico."""
+        """Store packet data only — do NOT update widgets here (would run at packet rate)."""
         if pkt_type == PKT_DATA:
             if len(payload) != 9:
                 return
-
             timestamp_us, raw_adc, state = struct.unpack('<IiB', payload)
             self.data_buffer.append(timestamp_us, raw_adc, self.calibration)
-            self.samples_label.setText(f"Samples: {self.data_buffer.count}")
-            state_name = self._state_name(state)
-            self.arm_state_chip.setText(f"State: {state_name}")
-            self.arm_state_chip.setObjectName("statusChipMuted")
-            self.status_label.setText(f"Connected | {state_name}")
-            self.samples_chip.setText(f"Samples: {self.data_buffer.count}")
-            return
+            self._latest_state = state
 
-        if pkt_type == PKT_STATUS:
+        elif pkt_type == PKT_STATUS:
             if len(payload) != 7:
                 return
-
-            state, continuity, battery_mv, arm_remaining_s, packet_loss_pct = struct.unpack('<BBHHB', payload)
-            self.arm_panel.update_status(state, continuity)
-            state_name = self._state_name(state)
-            continuity_name = self._continuity_name(continuity)
-            if state == 0x01:
-                self.arm_state_chip.setObjectName("statusChipArmed")
-            elif state == 0xFF:
-                self.arm_state_chip.setObjectName("statusChipWarning")
-            else:
-                self.arm_state_chip.setObjectName("statusChipMuted")
-            self.arm_state_chip.setText(f"State: {state_name} | {continuity_name}")
-            self.arm_state_chip.style().unpolish(self.arm_state_chip)
-            self.arm_state_chip.style().polish(self.arm_state_chip)
-            self.status_label.setText(
-                f"{state_name} | Arm {arm_remaining_s}s | {battery_mv}mV | Loss {packet_loss_pct}%"
+            state, continuity, battery_mv, arm_remaining_s, packet_loss_pct = (
+                struct.unpack('<BBHHB', payload)
             )
-            return
+            self._latest_state = state
+            self._latest_continuity = continuity
+            self._latest_battery_mv = battery_mv
+            self._latest_arm_remaining_s = arm_remaining_s
+            self._latest_packet_loss_pct = packet_loss_pct
+            self.arm_panel.update_status(state, continuity, connected=self._connected)
+
+    def _on_update_timer(self) -> None:
+        """30 Hz GUI refresh — all label updates happen here."""
+        self.live_plot.update_plot()
+
+        # Update header chips
+        state = self._latest_state
+        continuity = self._latest_continuity
+
+        if self._connected:
+            self.connection_chip.setText("Connected")
+            self.connection_chip.setObjectName("statusChipConnected")
+            self.status_label.setText(
+                f"{state_label(state)} | Arm {self._latest_arm_remaining_s}s "
+                f"| {self._latest_battery_mv}mV | Loss {self._latest_packet_loss_pct}%"
+            )
+            self.status_label.setObjectName("statusBarText")
+        else:
+            self.connection_chip.setText("Disconnected")
+            self.connection_chip.setObjectName("statusChipDisconnected")
+            self.status_label.setText("Disconnected")
+            self.status_label.setObjectName("statusBarTextMuted")
+
+        # Arm state chip
+        chip_name_map = {
+            STATE_ARMED:    "statusChipArmed",
+            STATE_FIRING:   "statusChipWarning",
+            STATE_FAULT:    "statusChipWarning",
+        }
+        self.arm_state_chip.setObjectName(chip_name_map.get(state, "statusChipMuted"))
+        self.arm_state_chip.setText(
+            f"State: {state_label(state)} | {continuity_label(continuity)}"
+        )
+
+        # Sample count
+        count = self.data_buffer.count
+        self.samples_chip.setText(f"Samples: {count}")
+        self.samples_label.setText(f"Samples: {count}")
+
+        # Refresh dynamic styles for chips that change objectName at runtime
+        for w in (self.connection_chip, self.arm_state_chip, self.status_label):
+            w.style().unpolish(w)
+            w.style().polish(w)
 
     def _on_arm_requested(self, window_s: int) -> None:
-        """Send ARM command to Pico."""
         if self.comms_thread:
             payload = struct.pack('<H', window_s)
             self.comms_thread.send_command(CMD_ARM, payload)
 
     def _on_fire_requested(self, pulse_ms: int) -> None:
-        """Send FIRE command to Pico."""
         if self.comms_thread:
             payload = struct.pack('<H', pulse_ms)
             self.comms_thread.send_command(CMD_FIRE, payload)
 
     def _on_disarm_requested(self) -> None:
-        """Send DISARM command to Pico."""
         if self.comms_thread:
             self.comms_thread.send_command(CMD_DISARM, b'')
 
     def _on_tare_requested(self) -> None:
-        """Send TARE command to Pico."""
         if self.comms_thread:
             self.comms_thread.send_command(CMD_TARE, b'')
 
-    def _on_update_timer(self) -> None:
-        """Update GUI at regular interval."""
-        # Update plot
-        self.live_plot.update_plot()
-
-    def _state_name(self, state: int) -> str:
-        """Return a human-friendly name for a state byte."""
-        state_names = {
-            0x00: "IDLE",
-            0x01: "ARMED",
-            0x02: "FIRING",
-            0x03: "COOLDOWN",
-            0xFF: "FAULT",
-        }
-        return state_names.get(state, f"STATE {state}")
-
-    def _continuity_name(self, continuity: int) -> str:
-        """Return a human-friendly continuity label."""
-        continuity_names = {
-            0x00: "UNKNOWN",
-            0x01: "CONTINUITY GOOD",
-            0x02: "OPEN",
-            0x03: "SHORT",
-        }
-        return continuity_names.get(continuity, "CONTINUITY")
-
     def closeEvent(self, event) -> None:
-        """Clean up on window close."""
         if self.comms_thread:
             self.comms_thread.stop()
         self.update_timer.stop()
