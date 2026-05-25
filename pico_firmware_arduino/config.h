@@ -36,6 +36,7 @@
 
 #include <Arduino.h>
 #include <stdint.h>
+#include <climits>
 
 // ── SPI Bus Pins (ADS1262 data acquisition) ────────────────────────────────
 constexpr uint8_t SPI_MISO_PIN    = 0;   // ADS1262 DOUT/DRDY
@@ -225,7 +226,6 @@ constexpr float    PRESSURE_LPF_HZ    = 50.0f;
 constexpr uint16_t ZERO_SAMPLE_COUNT  = 200;
 
 // ── Physical clip range (raw ADC counts post-offset) ──────────────────────
-#include <climits>
 constexpr int32_t LOADCELL_CLIP_MIN = INT32_MIN;
 constexpr int32_t LOADCELL_CLIP_MAX = INT32_MAX;
 constexpr int32_t PRESSURE_CLIP_MIN = 0;
