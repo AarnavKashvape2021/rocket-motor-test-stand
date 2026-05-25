@@ -13,7 +13,11 @@
 #   GPIO  4: ADS_START  (ADS1262 START/SYNC)
 #   GPIO  5: ADS_RESET  (ADS1262 RESET, active LOW)
 #   GPIO  6: ADS_DRDY   (ADS1262 Data Ready interrupt)
-#   GPIO 10: MOSFET     (Ignition control, HIGH = fire, LOW = safe)
+#   GPIO  7: MOSFET     (Ignition control, HIGH = fire, LOW = safe)
+#   GPIO  8: SD_MISO    (SD card SPI1 MISO)
+#   GPIO  9: SD_CS      (SD card SPI1 Chip Select)
+#   GPIO 10: SD_SCK     (SD card SPI1 Clock)
+#   GPIO 11: SD_MOSI    (SD card SPI1 MOSI)
 #   GPIO 14: LED_RED    (ARM status indicator)
 #   GPIO 15: LED_GREEN  (SAFE status indicator)
 #   GPIO 16: LED_BLUE   (Bluetooth connected indicator)
@@ -35,8 +39,19 @@ ADS_RESET_PIN   = 5    # ADS1262 RESET (active LOW)
 ADS_DRDY_PIN    = 6    # ADS1262 DRDY interrupt line
 
 # ── Ignition & Continuity ──────────────────────────────────────────────────
-MOSFET_GATE_PIN = 10   # Ignition MOSFET gate (HIGH = fire, default LOW = SAFE)
+MOSFET_GATE_PIN = 7    # Ignition MOSFET gate (HIGH = fire, default LOW = SAFE)
 CONTINUITY_PIN  = 26   # ADC0 — voltage divider sense point
+
+# ── SD Card (SPI1) ─────────────────────────────────────────────────────────
+SD_SPI_ID       = 1
+SD_SCK_PIN      = 10
+SD_MOSI_PIN     = 11
+SD_MISO_PIN     = 8
+SD_CS_PIN       = 9
+
+# ── Channel Indices ────────────────────────────────────────────────────────
+CH_LOADCELL     = 0
+CH_PRESSURE     = 1
 
 # ── Status Indicators ──────────────────────────────────────────────────────
 LED_RED_PIN     = 14   # ARM status LED
@@ -136,6 +151,29 @@ GAIN_4      = 0x02
 GAIN_8      = 0x03
 GAIN_16     = 0x04
 GAIN_32     = 0x05   # Use this — load cell FS = 6.6mV, range = ±78mV at gain 32
+
+# ── Pressure Channel ADC Config ────────────────────────────────────────────
+PRESSURE_MUXP       = 0x02    # AIN2
+PRESSURE_MUXN       = 0x0A    # AINCOM
+PRESSURE_GAIN_CODE  = GAIN_1  # 0x00
+
+# ── Per-Channel Reference ──────────────────────────────────────────────────
+LOADCELL_REFMUX     = 0x01    # REFP0/REFN0 ratiometric
+PRESSURE_REFMUX     = 0x00    # Internal 2.5V
+
+# ── Sampler / Filter Parameters ───────────────────────────────────────────
+SD_FLUSH_INTERVAL   = 500     # samples per SD flush
+MEDIAN_WINDOW       = 5       # median filter taps
+DRDY_TIMEOUT_MS     = 5       # DRDY must assert within this many ms
+LOADCELL_LPF_HZ     = 100.0   # IIR cutoff for load cell channel
+PRESSURE_LPF_HZ     = 50.0    # IIR cutoff for pressure channel
+ZERO_SAMPLE_COUNT   = 200     # samples per channel for zero-mean init
+
+# ── Physical Clip Range (raw ADC counts, post-offset-subtraction) ──────────
+LOADCELL_CLIP_MIN   = -2_147_483_648
+LOADCELL_CLIP_MAX   =  2_147_483_647
+PRESSURE_CLIP_MIN   =  0              # pressure cannot be negative
+PRESSURE_CLIP_MAX   =  2_147_483_647
 
 # ── ADS1262 Interface Register ──────────────────────────────────────────────
 INTERFACE_CRC_DISABLED  = 0x00

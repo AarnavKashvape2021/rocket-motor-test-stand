@@ -16,7 +16,11 @@
 //   GPIO  4: ADS_START_PIN  (ADS1262 START/SYNC)
 //   GPIO  5: ADS_RESET_PIN  (ADS1262 RESET, active LOW)
 //   GPIO  6: ADS_DRDY_PIN   (ADS1262 Data Ready interrupt)
-//   GPIO 10: MOSFET_GATE_PIN (Ignition control, HIGH = fire, LOW = safe)
+//   GPIO  7: MOSFET_GATE_PIN (Ignition control, HIGH = fire, LOW = safe)
+//   GPIO  8: SD_MISO_PIN    (SD card SPI1 MISO)
+//   GPIO  9: SD_CS_PIN      (SD card SPI1 Chip Select)
+//   GPIO 10: SD_SCK_PIN     (SD card SPI1 Clock)
+//   GPIO 11: SD_MOSI_PIN    (SD card SPI1 MOSI)
 //   GPIO 14: LED_RED_PIN    (ARM status indicator)
 //   GPIO 15: LED_GREEN_PIN  (SAFE status indicator)
 //   GPIO 16: LED_BLUE_PIN   (Bluetooth connected indicator)
@@ -45,7 +49,7 @@ constexpr uint8_t ADS_RESET_PIN   = 5;   // ADS1262 RESET (active LOW)
 constexpr uint8_t ADS_DRDY_PIN    = 6;   // ADS1262 DRDY interrupt line
 
 // ── Ignition & Continuity ──────────────────────────────────────────────────
-constexpr uint8_t MOSFET_GATE_PIN = 10;  // Ignition MOSFET gate (HIGH = fire, default LOW = SAFE)
+constexpr uint8_t MOSFET_GATE_PIN = 7;   // Ignition MOSFET gate (HIGH = fire, default LOW = SAFE)
 constexpr uint8_t CONTINUITY_PIN  = 26;  // ADC0 — voltage divider sense point
 
 // ── Status Indicators ──────────────────────────────────────────────────────
@@ -144,8 +148,9 @@ constexpr uint8_t ADS_CMD_RESET  = 0x06;
 constexpr uint8_t ADS_CMD_START1 = 0x08;
 constexpr uint8_t ADS_CMD_STOP1  = 0x0A;
 constexpr uint8_t ADS_CMD_RDATA1 = 0x12;
-constexpr uint8_t ADS_CMD_RREG   = 0x20;  // | (reg_addr & 0x1F)
-constexpr uint8_t ADS_CMD_WREG   = 0x40;  // | (reg_addr & 0x1F)
+constexpr uint8_t ADS_CMD_RREG     = 0x20;  // | (reg_addr & 0x1F)
+constexpr uint8_t ADS_CMD_WREG     = 0x40;  // | (reg_addr & 0x1F)
+constexpr uint8_t ADS_CMD_SFOCAL1  = 0x16;  // Self offset calibration (ADC1)
 
 // ── ADS1262 DATA RATE codes (MODE2 bits [7:4]) ────────────────────────────
 constexpr uint8_t DR_2P5   = 0x00;
@@ -178,8 +183,9 @@ constexpr uint8_t GAIN_32 = 0x05;  // Use — load cell FS = 6.6 mV, range ±78 
 // Bit [3]    = STATUS byte enable
 // INTERFACE_CRC_ENABLED = 0x04 → bits[2:1]=10 → CRC-16 enabled, no STATUS byte
 // RDATA1 response with this setting: DATA(4 bytes, big-endian) + CRC_H + CRC_L = 6 bytes
-constexpr uint8_t INTERFACE_CRC_DISABLED = 0x00;
-constexpr uint8_t INTERFACE_CRC_ENABLED  = 0x04;
+constexpr uint8_t INTERFACE_CRC_DISABLED    = 0x00;
+constexpr uint8_t INTERFACE_CRC_ENABLED     = 0x04;
+constexpr uint8_t INTERFACE_STATUS_AND_CRC  = 0x0C;  // STATUS(bit3) + CRC-16(bits[2:1])
 
 // ── SPS Code Map ───────────────────────────────────────────────────────────
 struct SpsEntry { uint8_t drCode; uint16_t sps; };
@@ -190,6 +196,40 @@ constexpr SpsEntry SPS_CODE_MAP[4] = {
     {DR_14400, 14400},
 };
 constexpr uint8_t SPS_CODE_COUNT = 4;
+
+// ── SD Card (SPI1) ────────────────────────────────────────────────────────
+constexpr uint8_t SD_SCK_PIN    = 10;
+constexpr uint8_t SD_MOSI_PIN   = 11;
+constexpr uint8_t SD_MISO_PIN   = 8;
+constexpr uint8_t SD_CS_PIN     = 9;
+
+// ── Channel indices ───────────────────────────────────────────────────────
+constexpr uint8_t CH_LOADCELL = 0;
+constexpr uint8_t CH_PRESSURE = 1;
+
+// ── Pressure channel ADC config ───────────────────────────────────────────
+constexpr uint8_t PRESSURE_MUXP      = 0x02;   // AIN2
+constexpr uint8_t PRESSURE_MUXN      = 0x0A;   // AINCOM
+constexpr uint8_t PRESSURE_GAIN_CODE = GAIN_1;  // 0x00
+
+// ── Per-channel reference ─────────────────────────────────────────────────
+constexpr uint8_t LOADCELL_REFMUX = 0x01;  // REFP0/REFN0 ratiometric
+constexpr uint8_t PRESSURE_REFMUX = 0x00;  // Internal 2.5V
+
+// ── Sampler / filter parameters ───────────────────────────────────────────
+constexpr uint16_t SD_FLUSH_INTERVAL  = 500;
+constexpr uint8_t  MEDIAN_WINDOW      = 5;
+constexpr uint8_t  DRDY_TIMEOUT_MS    = 5;
+constexpr float    LOADCELL_LPF_HZ    = 100.0f;
+constexpr float    PRESSURE_LPF_HZ    = 50.0f;
+constexpr uint16_t ZERO_SAMPLE_COUNT  = 200;
+
+// ── Physical clip range (raw ADC counts post-offset) ──────────────────────
+#include <climits>
+constexpr int32_t LOADCELL_CLIP_MIN = INT32_MIN;
+constexpr int32_t LOADCELL_CLIP_MAX = INT32_MAX;
+constexpr int32_t PRESSURE_CLIP_MIN = 0;
+constexpr int32_t PRESSURE_CLIP_MAX = INT32_MAX;
 
 // ── Desktop App constants (for reference) ─────────────────────────────────
 constexpr float BURN_THRESHOLD_PCT = 0.02f;  // 2% of peak
