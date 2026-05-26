@@ -52,6 +52,15 @@ DEFAULT_FIRE_PULSE_MS   = 2000    # MOSFET on-time in ms
 LOADCELL_CAPACITY_KG    = 300     # Rudrra RSL-301-300KG
 LOADCELL_FULLSCALE_MV   = 2.000 * 3.3   # sensitivity_mv_per_v * excitation_v = 6.6 mV
 
+# ── PKT_DATA payload layouts ───────────────────────────────────────────────
+# v1 (legacy, 9 bytes):  [timestamp_us: uint32 LE][raw_adc: int32 LE][state: uint8]
+# v2 (current, 15 bytes): [timestamp_us: uint32 LE][raw_counts: int32 LE]
+#                          [filtered: float32 LE][state: uint8][channel: uint8][status: uint8]
+PKT_DATA_V1_LEN      = 9
+PKT_DATA_V2_LEN      = 15
+PKT_DATA_CH_LOADCELL = 0
+PKT_DATA_CH_PRESSURE = 1
+
 
 def crc16(data: bytes) -> int:
     """CRC-16/CCITT (poly=0x1021, init=0xFFFF)."""

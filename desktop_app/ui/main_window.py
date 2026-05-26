@@ -16,7 +16,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 from PyQt6.QtCore import QTimer
-from core.comms import CommsThread
+from core.comms import CommsThread, parse_data_payload
 from core.config_shared import (
     PKT_DATA,
     PKT_STATUS,
@@ -446,11 +446,11 @@ class MainWindow(QMainWindow):
     def _on_packet_received(self, seq: int, pkt_type: int, payload: bytes) -> None:
         """Store packet data only — do NOT update widgets here (would run at packet rate)."""
         if pkt_type == PKT_DATA:
-            if len(payload) != 9:
-                return
-            timestamp_us, raw_adc, state = struct.unpack('<IiB', payload)
-            self.data_buffer.append(timestamp_us, raw_adc, self.calibration)
-            self._latest_state = state
+            parsed = parse_data_payload(payload)
+            if parsed is None:
+                return  # unrecognised payload length — drop silently
+            self.data_buffer.append(parsed['timestamp_us'], parsed['raw_counts'], self.calibration)
+            self._latest_state = parsed['state']
 
         elif pkt_type == PKT_STATUS:
             if len(payload) != 7:

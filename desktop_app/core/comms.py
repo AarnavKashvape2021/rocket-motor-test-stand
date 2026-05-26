@@ -39,6 +39,38 @@ def parse_packet(data: bytes) -> dict | None:
     }
 
 
+def parse_data_payload(payload: bytes) -> dict | None:
+    """
+    Parse a PKT_DATA payload. Supports both v1 (9-byte) and v2 (15-byte) formats.
+
+    Returns a dict with keys:
+        timestamp_us, raw_counts, filtered, state, channel, status
+
+    Returns None if the payload length is unrecognised.
+    """
+    if len(payload) == PKT_DATA_V2_LEN:
+        ts, raw, filt, state, channel, status = struct.unpack('<IifBBB', payload)
+        return {
+            'timestamp_us': ts,
+            'raw_counts':   raw,
+            'filtered':     filt,
+            'state':        state,
+            'channel':      channel,
+            'status':       status,
+        }
+    elif len(payload) == PKT_DATA_V1_LEN:
+        ts, raw, state = struct.unpack('<IiB', payload)
+        return {
+            'timestamp_us': ts,
+            'raw_counts':   raw,
+            'filtered':     0.0,
+            'state':        state,
+            'channel':      PKT_DATA_CH_LOADCELL,
+            'status':       0,
+        }
+    return None
+
+
 def list_bt_ports() -> list[str]:
     """List available COM ports (BT SPP connections)."""
     ports = []
