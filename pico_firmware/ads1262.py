@@ -1,12 +1,10 @@
 """
 ADS1262 32-bit delta-sigma ADC driver for MicroPython on Raspberry Pi Pico 2W.
-SPI interface, 7200 SPS default, PGA gain x32, internal 2.5V reference.
-CRC verification on every read. Raises ValueError on CRC mismatch.
+SPI interface, dual-channel, STATUS byte + CRC-16, chop mode, SFOCAL on boot.
 
-RDATA1 response with INTERFACE_CRC_ENABLED (0x04):
-  Bits[2:1] = 10 → CRC-16 mode, no STATUS byte.
-  Wire layout: [DATA3][DATA2][DATA1][DATA0][CRC_H][CRC_L] = 6 bytes.
-  DATA is signed 32-bit big-endian. CRC computed over the 4 data bytes.
+RDATA1 response with INTERFACE_STATUS_AND_CRC (0x0C):
+  Wire layout: [STATUS][DATA3][DATA2][DATA1][DATA0][CRC_H][CRC_L] = 7 bytes.
+  CRC-16 computed over all 5 bytes (STATUS + DATA).
 """
 import struct
 import time
@@ -14,24 +12,11 @@ from machine import SPI, Pin
 from config import *
 from utils import crc16
 
+_CMD_SFOCAL1 = 0x16  # ADS1262 self offset calibration command
+
 
 class ADS1262:
-    """
-    ADS1262 ADC driver.
-    Communicates via SPI, generates 32-bit signed samples at configurable rate.
-    """
-
     def __init__(self, spi_id: int, cs: int, start: int, reset: int, drdy: int):
-        """
-        Initialize ADS1262 on given SPI bus.
-
-        Args:
-            spi_id: SPI instance (0 or 1)
-            cs: Chip select GPIO pin
-            start: START/SYNC GPIO pin
-            reset: RESET GPIO pin
-            drdy: DRDY interrupt GPIO pin
-        """
         self.cs_pin = Pin(cs, Pin.OUT)
         self.start_pin = Pin(start, Pin.OUT)
         self.reset_pin = Pin(reset, Pin.OUT)
@@ -53,8 +38,8 @@ class ADS1262:
             miso=Pin(SPI_MISO),
         )
 
-        # Track current SPS code so calibration can restore it
         self.current_rate_code = 2  # DR_7200 = SPS code 2
+        self.current_channel = CH_LOADCELL
 
         time.sleep(0.1)
         self.reset()
@@ -62,20 +47,17 @@ class ADS1262:
         self._configure()
 
     def _spi_write(self, data: bytes) -> None:
-        """Write data to ADC via SPI."""
         self.cs_pin.value(0)
         self.spi.write(data)
         self.cs_pin.value(1)
 
     def _spi_read(self, length: int) -> bytes:
-        """Read data from ADC via SPI."""
         self.cs_pin.value(0)
         result = self.spi.read(length)
         self.cs_pin.value(1)
         return result
 
     def _spi_write_read(self, write_data: bytes, read_length: int) -> bytes:
-        """Write command then read response via SPI (CS held low for full transaction)."""
         self.cs_pin.value(0)
         self.spi.write(write_data)
         result = self.spi.read(read_length)
@@ -83,104 +65,105 @@ class ADS1262:
         return result
 
     def reset(self) -> None:
-        """Hardware reset of ADS1262."""
         self.reset_pin.value(0)
         time.sleep(0.01)
         self.reset_pin.value(1)
         time.sleep(0.01)
 
     def _write_register(self, reg: int, value: int) -> None:
-        """Write a single register."""
         cmd = CMD_WREG | (reg & 0x1F)
         self._spi_write(bytes([cmd, 0x00, value]))
 
     def _read_register(self, reg: int) -> int:
-        """Read a single register."""
         cmd = CMD_RREG | (reg & 0x1F)
         response = self._spi_write_read(bytes([cmd, 0x00, 0x00]), 1)
         return response[0]
 
-    def _configure(self) -> None:
-        """
-        Configure ADS1262 for load cell measurement.
-        - Internal 2.5V reference
-        - PGA gain x32
-        - 7200 SPS data rate
-        - Differential input AIN0/AIN1
-        - Hardware CRC-16 enabled (no STATUS byte)
-        """
-        # MODE2: set DR and gain
-        mode2_value = (DR_7200 << 4) | GAIN_32
-        self._write_register(REG_MODE2, mode2_value)
+    def verify_id(self) -> None:
+        chip_id = self._read_register(REG_ID)
+        if chip_id != 0x21:
+            raise RuntimeError(f"ADS1262 ID mismatch: expected 0x21, got 0x{chip_id:02x}")
 
-        # INPMUX: AIN0/AIN1 differential
+    def sfocal(self) -> None:
+        self._spi_write(bytes([_CMD_SFOCAL1]))
+        time.sleep(0.1)
+
+    def _configure(self) -> None:
+        # INTERFACE: STATUS byte (bit3=1) + CRC-16 (bits[2:1]=10) = 0x0C
+        self._write_register(REG_INTERFACE, 0x0C)
+
+        # MODE0: input chop (bits[2:1]=01) = 0x02
+        self._write_register(REG_MODE0, 0x02)
+
+        # MODE2: DR_7200 + GAIN_32 (load cell default)
+        self._write_register(REG_MODE2, (DR_7200 << 4) | GAIN_32)
+
+        # INPMUX: AIN0/AIN1 differential (load cell)
         self._write_register(REG_INPMUX, 0x01)
 
-        # REFMUX: internal 2.5V reference
-        self._write_register(REG_REFMUX, 0x00)
+        # REFMUX: REFP0/REFN0 ratiometric for load cell
+        self._write_register(REG_REFMUX, LOADCELL_REFMUX)
 
-        # INTERFACE: CRC-16 enabled (bits[2:1]=10), no STATUS byte
-        self._write_register(REG_INTERFACE, INTERFACE_CRC_ENABLED)
-
-        # IDACMUX / IDACMAG: IDACs off
+        # IDACs off
         self._write_register(REG_IDACMUX, 0xFF)
         self._write_register(REG_IDACMAG, 0x00)
 
-        self.current_rate_code = 2  # DR_7200
+        self.current_rate_code = 2
+        self.current_channel = CH_LOADCELL
 
-    def read_data(self) -> int:
+    def read_data(self) -> tuple:
         """
-        Read one 32-bit ADC sample.
-        Waits for DRDY, then reads 6 bytes: DATA(4, big-endian) + CRC_H + CRC_L.
-        Returns signed 32-bit integer.
-
-        Raises:
-            ValueError: if CRC mismatch.
-            RuntimeError: if DRDY timeout.
+        Read one sample. Returns (raw_32: int, status_byte: int).
+        Raises ValueError on CRC mismatch. On DRDY timeout, re-inits and raises RuntimeError.
         """
-        # Wait for DRDY to go LOW (active LOW = data ready)
-        timeout_ms = 1000
         start = time.ticks_ms()
         while self.drdy_pin.value() == 1:
-            if time.ticks_diff(time.ticks_ms(), start) > timeout_ms:
-                raise RuntimeError("ADS1262 DRDY timeout")
-            time.sleep_us(10)  # yield between polls
+            if time.ticks_diff(time.ticks_ms(), start) > DRDY_TIMEOUT_MS:
+                self.reset()
+                time.sleep(0.01)
+                self._configure()
+                raise RuntimeError("ADS1262 DRDY timeout — re-init triggered")
+            time.sleep_us(10)
 
-        # Read 6 bytes: [DATA3][DATA2][DATA1][DATA0][CRC_H][CRC_L]
-        cmd = bytes([CMD_RDATA1])
-        response = self._spi_write_read(cmd, 6)
+        # 7 bytes: [STATUS][D3][D2][D1][D0][CRC_H][CRC_L]
+        response = self._spi_write_read(bytes([CMD_RDATA1]), 7)
 
-        # Verify CRC-16 over the 4 data bytes; chip sends CRC_H then CRC_L
-        data_bytes = response[0:4]
-        calculated_crc = crc16(data_bytes)
-        received_crc = (response[4] << 8) | response[5]
+        status_byte = response[0]
+        data_bytes  = response[1:5]
+        calc_crc    = crc16(bytes([status_byte]) + data_bytes)
+        recv_crc    = (response[5] << 8) | response[6]
 
-        if calculated_crc != received_crc:
-            raise ValueError(f"ADS1262 CRC mismatch: {calculated_crc:04x} != {received_crc:04x}")
+        if calc_crc != recv_crc:
+            raise ValueError(f"ADS1262 CRC mismatch: {calc_crc:04x} != {recv_crc:04x}")
 
-        # Decode signed 32-bit big-endian
         raw_32 = struct.unpack('>i', data_bytes)[0]
-        return raw_32
+        return raw_32, status_byte
 
     def start_continuous(self) -> None:
-        """Start continuous conversion."""
         self._spi_write(bytes([CMD_START1]))
 
     def stop_continuous(self) -> None:
-        """Stop continuous conversion."""
         self._spi_write(bytes([CMD_STOP1]))
 
-    def set_data_rate(self, sps_code: int) -> None:
-        """
-        Set data rate.
+    def set_channel(self, ch: int) -> None:
+        if ch == CH_LOADCELL:
+            self._write_register(REG_INPMUX, 0x01)
+            self._write_register(REG_MODE2, (DR_7200 << 4) | GAIN_32)
+            self._write_register(REG_REFMUX, LOADCELL_REFMUX)
+        else:  # CH_PRESSURE
+            inpmux = (PRESSURE_MUXP << 4) | PRESSURE_MUXN
+            self._write_register(REG_INPMUX, inpmux)
+            self._write_register(REG_MODE2, (DR_7200 << 4) | PRESSURE_GAIN_CODE)
+            self._write_register(REG_REFMUX, PRESSURE_REFMUX)
+        self.current_channel = ch
 
-        Args:
-            sps_code: 0=400, 1=1200, 2=7200, 3=14400 SPS
-        """
+    def enable_drdy_irq(self, callback) -> None:
+        self.drdy_pin.irq(handler=callback, trigger=self.drdy_pin.IRQ_FALLING)
+
+    def set_data_rate(self, sps_code: int) -> None:
         if sps_code not in SPS_CODE_MAP:
             raise ValueError(f"Invalid SPS code: {sps_code}")
-
         dr_code, _ = SPS_CODE_MAP[sps_code]
-        mode2_value = (dr_code << 4) | GAIN_32
-        self._write_register(REG_MODE2, mode2_value)
+        gain = GAIN_32 if self.current_channel == CH_LOADCELL else PRESSURE_GAIN_CODE
+        self._write_register(REG_MODE2, (dr_code << 4) | gain)
         self.current_rate_code = sps_code

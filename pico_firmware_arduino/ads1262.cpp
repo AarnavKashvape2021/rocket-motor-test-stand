@@ -1,27 +1,19 @@
-// ads1262.cpp — ADS1262 SPI driver implementation.
-// See ads1262.h for protocol notes and RDATA1 byte layout.
-
 #include "ads1262.h"
 
 ADS1262::ADS1262(uint8_t spiId, uint8_t csPin, uint8_t startPin,
                  uint8_t resetPin, uint8_t drdyPin)
-    : _cs(csPin), _start(startPin), _reset(resetPin), _drdy(drdyPin), _error(false)
+    : _cs(csPin), _start(startPin), _reset(resetPin), _drdy(drdyPin),
+      _currentChannel(CH_LOADCELL)
 {
-    (void)spiId;  // Always uses global SPI (SPI0 on RP2350 GPIO 0-3)
+    (void)spiId;
 }
 
 void ADS1262::begin() {
-    // Configure control pins
-    pinMode(_cs,    OUTPUT);
-    pinMode(_start, OUTPUT);
-    pinMode(_reset, OUTPUT);
+    pinMode(_cs,    OUTPUT); digitalWrite(_cs,    HIGH);
+    pinMode(_start, OUTPUT); digitalWrite(_start, LOW);
+    pinMode(_reset, OUTPUT); digitalWrite(_reset, HIGH);
     pinMode(_drdy,  INPUT);
 
-    digitalWrite(_cs,    HIGH);  // CS idle HIGH (active LOW)
-    digitalWrite(_start, LOW);   // Hold start low until configure() sends START1
-    digitalWrite(_reset, HIGH);
-
-    // Configure SPI0 pins for RP2350 GPIO 0-3
     SPI.setMISO(SPI_MISO_PIN);
     SPI.setMOSI(SPI_MOSI_PIN);
     SPI.setSCK(SPI_SCK_PIN);
@@ -37,7 +29,7 @@ void ADS1262::hardwareReset() {
     digitalWrite(_reset, LOW);
     delayMicroseconds(100);
     digitalWrite(_reset, HIGH);
-    delay(1);  // 4096 tCLK startup (~0.6 ms at 7.68 MHz CLKIN, use 1 ms margin)
+    delay(1);
 }
 
 void ADS1262::_csLow() {
@@ -53,7 +45,7 @@ void ADS1262::_csHigh() {
 void ADS1262::_writeReg(uint8_t reg, uint8_t value) {
     _csLow();
     SPI.transfer(ADS_CMD_WREG | (reg & 0x1F));
-    SPI.transfer(0x00);  // Write 1 register (count = 0 → 1 reg)
+    SPI.transfer(0x00);
     SPI.transfer(value);
     _csHigh();
 }
@@ -67,82 +59,106 @@ uint8_t ADS1262::_readReg(uint8_t reg) {
     return val;
 }
 
-void ADS1262::configure(uint8_t dataRateCode, uint8_t gainCode) {
-    // MODE2: data rate in bits [7:4], PGA gain in bits [2:0]
-    _writeReg(REG_MODE2, (uint8_t)((dataRateCode << 4) | gainCode));
+void ADS1262::configure() {
+    // INTERFACE: STATUS byte (bit3) + CRC-16 (bits[2:1]=10) = 0x0C
+    _writeReg(REG_INTERFACE, INTERFACE_STATUS_AND_CRC);
 
-    // INPMUX: AIN0 positive (bits[7:4]=0x0), AIN1 negative (bits[3:0]=0x1)
+    // MODE0: input chop bits[2:1]=01 = 0x02
+    _writeReg(REG_MODE0, 0x02);
+
+    // MODE2: DR_7200, GAIN_32 (load cell default)
+    _writeReg(REG_MODE2, (uint8_t)((DR_7200 << 4) | GAIN_32));
+
+    // INPMUX: AIN0/AIN1 differential
     _writeReg(REG_INPMUX, 0x01);
 
-    // REFMUX: internal 2.5V reference (value 0x00)
-    _writeReg(REG_REFMUX, 0x00);
+    // REFMUX: REFP0/REFN0 ratiometric for load cell
+    _writeReg(REG_REFMUX, LOADCELL_REFMUX);
 
-    // INTERFACE: CRC-16 enabled (bits[2:1]=10), no STATUS byte
-    // With this setting, RDATA1 returns: DATA(4 bytes) + CRC_H + CRC_L = 6 bytes.
-    _writeReg(REG_INTERFACE, INTERFACE_CRC_ENABLED);
-
-    // IDACMUX / IDACMAG: IDACs off
     _writeReg(REG_IDACMUX, 0xFF);
     _writeReg(REG_IDACMAG, 0x00);
+
+    _currentChannel = CH_LOADCELL;
 }
 
 void ADS1262::startContinuous() {
-    _csLow();
-    SPI.transfer(ADS_CMD_START1);
-    _csHigh();
+    _csLow(); SPI.transfer(ADS_CMD_START1); _csHigh();
 }
 
 void ADS1262::stopContinuous() {
-    _csLow();
-    SPI.transfer(ADS_CMD_STOP1);
-    _csHigh();
+    _csLow(); SPI.transfer(ADS_CMD_STOP1); _csHigh();
 }
 
-int32_t ADS1262::readData() {
-    _error = false;
+bool ADS1262::verifyId() {
+    return (_readReg(REG_ID) == 0x21);
+}
 
-    // Wait for DRDY to go LOW (active LOW = new data ready), 1000 ms timeout
+void ADS1262::sfocal() {
+    _csLow(); SPI.transfer(ADS_CMD_SFOCAL1); _csHigh();
+    delay(100);
+}
+
+AdcSample ADS1262::readData() {
+    AdcSample result = {0, 0, false};
+
     uint32_t start = millis();
     while (digitalRead(_drdy) == HIGH) {
-        if (millis() - start > 1000) {
-            _error = true;
-            return 0;
+        if (millis() - start > DRDY_TIMEOUT_MS) {
+            hardwareReset();
+            delay(10);
+            configure();
+            result.error = true;
+            return result;
         }
     }
 
-    // Issue RDATA1 and read 6 bytes: [DATA3][DATA2][DATA1][DATA0][CRC_H][CRC_L]
-    uint8_t buf[6];
+    // 7 bytes: [STATUS][D3][D2][D1][D0][CRC_H][CRC_L]
+    uint8_t buf[7];
     _csLow();
     SPI.transfer(ADS_CMD_RDATA1);
-    for (int i = 0; i < 6; i++) {
-        buf[i] = SPI.transfer(0x00);
-    }
+    for (int i = 0; i < 7; i++) buf[i] = SPI.transfer(0x00);
     _csHigh();
 
-    // Verify CRC-16/CCITT of the 4 data bytes
-    uint16_t calcCrc = crc16(buf, 4);
-    uint16_t recvCrc = ((uint16_t)buf[4] << 8) | buf[5];  // CRC_H then CRC_L
+    // CRC over bytes 0-4 (STATUS + DATA)
+    uint16_t calcCrc = crc16(buf, 5);
+    uint16_t recvCrc = ((uint16_t)buf[5] << 8) | buf[6];
     if (calcCrc != recvCrc) {
-        _error = true;
-        return 0;
+        result.error = true;
+        return result;
     }
 
-    // Decode signed 32-bit big-endian from bytes 0-3
-    uint32_t raw = ((uint32_t)buf[0] << 24) |
-                   ((uint32_t)buf[1] << 16) |
-                   ((uint32_t)buf[2] << 8)  |
-                    (uint32_t)buf[3];
-    return (int32_t)raw;
+    uint32_t raw = ((uint32_t)buf[1] << 24) | ((uint32_t)buf[2] << 16) |
+                   ((uint32_t)buf[3] << 8)  |  (uint32_t)buf[4];
+    result.raw    = (int32_t)raw;
+    result.status = buf[0];
+    return result;
+}
+
+void ADS1262::setChannel(uint8_t ch) {
+    if (ch == CH_LOADCELL) {
+        _writeReg(REG_INPMUX, 0x01);
+        _writeReg(REG_MODE2, (uint8_t)((DR_7200 << 4) | GAIN_32));
+        _writeReg(REG_REFMUX, LOADCELL_REFMUX);
+    } else {
+        _writeReg(REG_INPMUX, (uint8_t)((PRESSURE_MUXP << 4) | PRESSURE_MUXN));
+        _writeReg(REG_MODE2, (uint8_t)((DR_7200 << 4) | PRESSURE_GAIN_CODE));
+        _writeReg(REG_REFMUX, PRESSURE_REFMUX);
+    }
+    _currentChannel = ch;
+}
+
+void ADS1262::enableDrdyIrq(void (*isr)()) {
+    attachInterrupt(digitalPinToInterrupt(_drdy), isr, FALLING);
 }
 
 void ADS1262::setDataRate(uint8_t spsCode) {
     if (spsCode >= SPS_CODE_COUNT) return;
     uint8_t drCode = SPS_CODE_MAP[spsCode].drCode;
-    // Hot-write MODE2 only; conversion continues uninterrupted
-    _writeReg(REG_MODE2, (uint8_t)((drCode << 4) | GAIN_32));
+    uint8_t gain   = (_currentChannel == CH_LOADCELL) ? GAIN_32 : PRESSURE_GAIN_CODE;
+    _writeReg(REG_MODE2, (uint8_t)((drCode << 4) | gain));
 }
 
 float ADS1262::countsToVolts(int32_t counts) const {
-    // V = (counts / 2^31) * (VREF / GAIN)
-    return ((float)counts / 2147483648.0f) * (ADS_VREF_V / (float)ADS_PGA_GAIN);
+    float gain = (_currentChannel == CH_LOADCELL) ? (float)ADS_PGA_GAIN : 1.0f;
+    return ((float)counts / 2147483648.0f) * (ADS_VREF_V / gain);
 }
