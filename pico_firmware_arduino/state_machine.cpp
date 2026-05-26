@@ -4,6 +4,8 @@
 
 #include "state_machine.h"
 #include "watchdog.h"
+#include "sd_logger.h"
+extern SDLogger logger;
 
 // ── Little-endian helpers (mirrors struct.pack('<H')/('<i') in Python) ─────
 
@@ -192,6 +194,7 @@ void StateMachine::_handleCommand(const InPacket& pkt) {
 
 void StateMachine::_forceSafe() {
     _ignition.forceSafe();
+    logger.close();
     state = STATE_IDLE;
 }
 

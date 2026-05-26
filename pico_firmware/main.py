@@ -1,111 +1,117 @@
 """
-Entry point. Initialises all subsystems and launches dual-core operation.
-Core 1: ADS1262 read loop — pushes (timestamp_us, raw_counts) into sample_queue.
-Core 0: StateMachine update loop — drains queue, handles BT comms, manages state.
+Entry point. Dual-core operation.
+Core 1: DRDY IRQ + Sampler.tick() -> sample_queue
+Core 0: drain queue -> BT PKT_DATA + SD log + state machine
 """
 import _thread
 import time
 import struct
 from config import *
 from ads1262 import ADS1262
-from calibration import load_calibration
+from sampler import Sampler
+from sd_logger import SDLogger
+from calibration import load_calibration, save_zero_offsets
 from ignition import Ignition
 from comms import BTComms
 from state_machine import StateMachine
 from leds import LEDs
 from watchdog import init_watchdog, feed_watchdog
 
-
-# Shared sample queue between cores (plain list; snapshot-and-clear under lock)
 sample_queue = []
-_queue_lock = _thread.allocate_lock()
+_queue_lock  = _thread.allocate_lock()
+
+_drdy_ready = bytearray(1)  # [0]=1 when DRDY fires
+
+def _drdy_handler(pin):
+    _drdy_ready[0] = 1
 
 
-def core1_adc_loop(adc: ADS1262) -> None:
-    """
-    Core 1 loop: read ADS1262 continuously, append to sample_queue.
-    read_data() blocks on DRDY — natural rate limiting, no sleep needed.
-    Never touches BT/comms/state machine — only appends to queue.
-    """
-    try:
-        adc.start_continuous()
-
-        while True:
+def core1_adc_loop(sampler):
+    sampler._adc.enable_drdy_irq(_drdy_handler)
+    while True:
+        if _drdy_ready[0]:
+            _drdy_ready[0] = 0
             try:
-                raw_counts = adc.read_data()  # blocks until DRDY asserts
-                timestamp_us = time.ticks_us()
-
+                record = sampler.tick()
                 _queue_lock.acquire()
                 try:
                     if len(sample_queue) < QUEUE_DEPTH:
-                        sample_queue.append((timestamp_us, raw_counts))
+                        sample_queue.append(record)
                 finally:
                     _queue_lock.release()
-            except ValueError:
-                # CRC error; skip this sample
-                pass
             except Exception:
                 pass
-    except Exception:
-        pass
 
 
-def main() -> None:
-    """
-    Core 0: Main state machine and comms loop.
-    Initialize all subsystems, start Core 1, then run state machine update loop.
-    """
+def main():
     init_watchdog()
 
-    adc = ADS1262(0, SPI_CS, ADS_START_PIN, ADS_RESET_PIN, ADS_DRDY_PIN)
+    adc      = ADS1262(0, SPI_CS, ADS_START_PIN, ADS_RESET_PIN, ADS_DRDY_PIN)
     ignition = Ignition()
-    bt = BTComms()
-    leds = LEDs()
+    bt       = BTComms()
+    leds     = LEDs()
+    logger   = SDLogger()
 
-    state_machine = StateMachine(bt, ignition, leds)
+    sampler  = Sampler(adc)  # runs boot sequence: verify_id, sfocal, zero samples
 
-    _thread.start_new_thread(core1_adc_loop, (adc,))
+    save_zero_offsets(sampler._offset[CH_LOADCELL], sampler._offset[CH_PRESSURE])
+
+    logger.init()
+
+    sm = StateMachine(bt, ignition, leds)
+    _thread.start_new_thread(core1_adc_loop, (sampler,))
 
     last_status_time = time.ticks_ms()
-    status_interval_ms = 500
+    prev_state = STATE_IDLE
 
     try:
         while True:
-            # Snapshot the queue atomically, then release the lock before any BT writes.
-            # This prevents BT blocking from starving Core 1.
             _queue_lock.acquire()
             try:
                 snapshot = sample_queue[:]
                 sample_queue.clear()
-                # Peek latest sample for state machine (same critical section)
-                adc_sample = snapshot[-1][1] if snapshot else None
+                latest_raw = snapshot[-1].raw if snapshot else None
             finally:
                 _queue_lock.release()
 
-            # Send PKT_DATA for each snapshot entry — lock is NOT held here
-            for timestamp_us, raw_counts in snapshot:
+            for rec in snapshot:
                 payload = struct.pack(
-                    '<IiB',
-                    timestamp_us & 0xFFFFFFFF,
-                    raw_counts,
-                    state_machine.state,
+                    '<IifBBB',
+                    rec.timestamp_us & 0xFFFFFFFF,
+                    rec.raw,
+                    rec.filtered,
+                    sm.state,
+                    rec.channel,
+                    rec.status,
                 )
                 bt.send_packet(PKT_DATA, payload)
+                logger.log_sample((
+                    rec.channel, rec.timestamp_us, rec.raw,
+                    rec.filtered, rec.status, rec.clip_flag, rec.pga_clip,
+                ))
 
-            # Send status heartbeat every 500 ms
             now = time.ticks_ms()
-            if time.ticks_diff(now, last_status_time) >= status_interval_ms:
-                state_machine._send_status()
+            if time.ticks_diff(now, last_status_time) >= 500:
+                sm._send_status()
                 last_status_time = now
 
-            state_machine.update(adc_sample)
+            if sm.state == STATE_FIRING and prev_state != STATE_FIRING:
+                logger.log_event("IGNITION", time.ticks_us())
+            prev_state = sm.state
+
+            sm.update(latest_raw)
             feed_watchdog()
             time.sleep_ms(10)
 
+    except KeyboardInterrupt:
+        pass
     except Exception as e:
         ignition.force_safe()
         leds.all_off()
         raise
+    finally:
+        logger.close()
+        ignition.force_safe()
 
 
 if __name__ == "__main__":
