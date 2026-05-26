@@ -17,7 +17,7 @@ CAL_RATE_CODE = 0         # Use 400 SPS (code 0) during calibration for lower no
 def load_calibration() -> dict:
     """
     Load calibration from /cal.json.
-    Returns {'offset': int32, 'scale': float}.
+    Returns {'offset': int32, 'scale': float, 'pressure_offset': int32}.
     If file not found, returns default (uncalibrated) values.
     """
     try:
@@ -25,17 +25,29 @@ def load_calibration() -> dict:
             cal = json.load(f)
             return {
                 'offset': int(cal.get('offset', 0)),
-                'scale': float(cal.get('scale', 1.0))
+                'scale': float(cal.get('scale', 1.0)),
+                'pressure_offset': int(cal.get('pressure_offset', 0))
             }
     except (OSError, json.JSONDecodeError):
         # File doesn't exist or is corrupted; return defaults
-        return {'offset': 0, 'scale': 1.0}
+        return {'offset': 0, 'scale': 1.0, 'pressure_offset': 0}
 
 
 def save_calibration(cal: dict) -> None:
     """Write cal dict to /cal.json. Overwrites existing file."""
     with open(CAL_FILE, 'w') as f:
         json.dump(cal, f)
+
+
+def save_zero_offsets(loadcell_offset: int, pressure_offset: int) -> None:
+    """
+    Persist tare offsets for both channels without touching scale.
+    Loads current calibration, updates offset and pressure_offset, then saves.
+    """
+    cal = load_calibration()
+    cal['offset'] = loadcell_offset
+    cal['pressure_offset'] = pressure_offset
+    save_calibration(cal)
 
 
 def _collect_samples(adc: ADS1262, count: int) -> list:

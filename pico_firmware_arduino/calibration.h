@@ -13,8 +13,9 @@
 constexpr uint16_t CAL_SAMPLE_COUNT = 400;  // Samples averaged for tare/span
 
 struct Calibration {
-    int32_t offset;   // Raw ADC counts at zero load (tare result)
-    float   scale;    // Newtons per ADC count (span result)
+    int32_t offset;          // Raw ADC counts at zero load (tare result)
+    float   scale;           // Newtons per ADC count (span result)
+    int32_t pressureOffset;  // Raw ADC counts at zero pressure (channel 2 tare)
 };
 
 // Load calibration from /cal.json. Mounts LittleFS if not already mounted.
@@ -23,6 +24,9 @@ Calibration loadCalibration();
 
 // Write calibration to /cal.json. Overwrites existing file.
 void saveCalibration(const Calibration& cal);
+
+// Update tare offsets for both channels without touching scale.
+void saveZeroOffsets(int32_t loadcellOffset, int32_t pressureOffset);
 
 // Convert raw ADC counts to force in Newtons using calibration values.
 inline float applyCalibration(int32_t rawCounts, const Calibration& cal) {
