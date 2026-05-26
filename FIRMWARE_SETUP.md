@@ -72,7 +72,17 @@ When changing pins:
 3. Force-safe behavior still works on disconnect, timeout, and exceptions.
 4. Desktop app can parse and act on packets without CRC or framing errors.
 
-## 6. Related Docs
+## 6. SD Card Setup
+
+1. Format SD card as FAT32
+2. Insert into SPI SD module wired to GPIO 8-11
+3. Arduino: `SD.h` is bundled with the IDE — no extra install needed
+4. MicroPython: copy `sdcard.py` from the MicroPython extras repo to the Pico root filesystem
+
+Log files are created as `ORBIT_<boot_ms>.csv` on the SD card root.
+Timestamps are relative to boot (microseconds). No RTC is present.
+
+## 7. Related Docs
 
 - [plan.md](plan.md)
 - [SAFETY_GUIDE.md](SAFETY_GUIDE.md)

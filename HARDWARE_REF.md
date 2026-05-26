@@ -84,7 +84,26 @@ Select components that preserve safety margin and measurement quality:
 
 Use the active implementation spec for any hard numeric requirement updates.
 
-## 7. Scope Boundaries
+## 7. Dual-Channel ADS1262 Setup
+
+### Load Cell Channel (CH0)
+- Input: AIN0(+), AIN1(−) differential
+- PGA Gain: x32
+- Reference: **Ratiometric** — connect REFP0 to Pico 3V3 rail; connect REFN0 to AGND
+
+### Pressure Sensor Channel (CH1)
+- Input: AIN2(+), AINCOM(−) single-ended
+- PGA Gain: x1
+- Reference: Internal 2.5V
+- **Voltage divider required:** 0-5V sensor output → 10kΩ/10kΩ divider → AIN2 (max 2.5V at AIN2)
+
+### SD Card (SPI1)
+- Module: Standard SPI SD card breakout, FAT32 formatted
+- Pins: SCK=GPIO10, MOSI=GPIO11, MISO=GPIO8, CS=GPIO9
+- Required Arduino library: `SD` (built into Arduino IDE)
+- Required MicroPython module: `sdcard` (copy `sdcard.py` from MicroPython lib to Pico)
+
+## 8. Scope Boundaries
 
 This document owns physical integration guidance.
 

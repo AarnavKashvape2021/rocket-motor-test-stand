@@ -22,7 +22,11 @@ These two files must stay synchronized.
 | ADS1262 | START/SYNC | 4 | `ADS_START_PIN` | `ADS_START_PIN` |
 | ADS1262 | RESET (active LOW) | 5 | `ADS_RESET_PIN` | `ADS_RESET_PIN` |
 | ADS1262 | DRDY IRQ | 6 | `ADS_DRDY_PIN` | `ADS_DRDY_PIN` |
-| Ignition | MOSFET gate | 10 | `MOSFET_GATE_PIN` | `MOSFET_GATE_PIN` |
+| Ignition | MOSFET gate | 7 | `MOSFET_GATE_PIN` | `MOSFET_GATE_PIN` |
+| SD Card (SPI1) | MISO | 8 | `SD_MISO_PIN` | `SD_MISO_PIN` |
+| SD Card (SPI1) | Chip Select | 9 | `SD_CS_PIN` | `SD_CS_PIN` |
+| SD Card (SPI1) | SCLK | 10 | `SD_SCK_PIN` | `SD_SCK_PIN` |
+| SD Card (SPI1) | MOSI | 11 | `SD_MOSI_PIN` | `SD_MOSI_PIN` |
 | Status | ARM LED | 14 | `LED_RED_PIN` | `LED_RED_PIN` |
 | Status | SAFE LED | 15 | `LED_GREEN_PIN` | `LED_GREEN_PIN` |
 | Status | BT LED | 16 | `LED_BLUE_PIN` | `LED_BLUE_PIN` |
@@ -31,9 +35,11 @@ These two files must stay synchronized.
 
 ## Pin Constraints
 
-1. SPI bus uses the firmware-defined mapping; do not change casually.
-2. Continuity input must remain on an ADC-capable GPIO.
-3. MOSFET gate line must preserve safe-default behavior at boot/reset.
+1. SPI0 bus (GPIO 0–3) is dedicated to ADS1262; do not change casually.
+2. SPI1 bus (GPIO 8–11) is dedicated to the SD card module.
+3. Continuity input must remain on an ADC-capable GPIO.
+4. MOSFET gate (GPIO 7) must preserve safe-default (LOW) behavior at boot/reset.
+5. GPIO 10 is now SD_SCK — it is no longer the ignition gate. Do not assume the old mapping.
 
 ## Pin Change Procedure
 
