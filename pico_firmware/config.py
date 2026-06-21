@@ -177,7 +177,8 @@ PRESSURE_CLIP_MAX   =  2_147_483_647
 
 # ── ADS1262 Interface Register ──────────────────────────────────────────────
 INTERFACE_CRC_DISABLED  = 0x00
-INTERFACE_CRC_ENABLED   = 0x04   # Set this — hardware CRC on every read
+INTERFACE_CRC_ENABLED   = 0x04   # CRC-16 enabled, no STATUS byte
+INTERFACE_STATUS_AND_CRC = 0x0C  # STATUS byte (bit3) + CRC-16 (bits[2:1]=10)
 
 # ── SPS Code Mapping ────────────────────────────────────────────────────────
 SPS_CODE_MAP = {
