@@ -1,3 +1,4 @@
+
 #pragma once
 // watchdog.h — Hardware watchdog wrapper for Teensy 4.1 via WDT_T4 library.
 // Must be fed every < WATCHDOG_TIMEOUT_S seconds, or the Teensy hard-resets.
@@ -6,7 +7,7 @@
 // Requires: WDT_T4 library (tonton81/WDT_T4) — install via Arduino Library Manager.
 
 #include <Arduino.h>
-#include <WDT_t4.h>
+#include <Watchdog_t4.h>
 #include "config.h"
 
 // Initialise the hardware WDT with WATCHDOG_TIMEOUT_S seconds timeout.

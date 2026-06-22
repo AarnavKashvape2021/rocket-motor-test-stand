@@ -3,20 +3,18 @@
 // Stores a tiny JSON document without external JSON dependencies.
 
 #include "calibration.h"
-#include <LittleFS_t4.h>
+#include <LittleFS.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 static constexpr char CAL_FILE[] = "/cal.json";
 static bool _fsMounted = false;
+static LittleFS_QSPIFlash _fs;
 
 static bool _ensureMount() {
     if (_fsMounted) return true;
-    // LittleFS_t4 requires a size argument (bytes of QSPI flash to allocate).
-    // Try 1 MB first; fall back to 512 KB if flash layout doesn't allow 1 MB.
-    _fsMounted = LittleFS.begin(1024 * 1024);
-    if (!_fsMounted) _fsMounted = LittleFS.begin(512 * 1024);
+    _fsMounted = _fs.begin();
     return _fsMounted;
 }
 
@@ -60,7 +58,7 @@ Calibration loadCalibration() {
 
     if (!_ensureMount()) return cal;
 
-    File f = LittleFS.open(CAL_FILE, "r");
+    File f = _fs.open(CAL_FILE, FILE_READ);
     if (!f) return cal;  // File doesn't exist yet
 
     const size_t n = f.size();
@@ -91,7 +89,7 @@ Calibration loadCalibration() {
 void saveCalibration(const Calibration& cal) {
     if (!_ensureMount()) return;
 
-    File f = LittleFS.open(CAL_FILE, "w");
+    File f = _fs.open(CAL_FILE, FILE_WRITE);
     if (!f) return;
 
     const int32_t sx = (int32_t)(cal.scale * 1e9f);

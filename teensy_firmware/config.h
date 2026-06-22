@@ -45,9 +45,9 @@ constexpr uint8_t SPI_SCK_PIN     = 13;  // ADS1262 SCLK — default Teensy SPI 
 constexpr uint8_t SPI_CS_PIN      = 10;  // ADS1262 CS (active LOW)
 
 // ── ADS1262 Control Pins ───────────────────────────────────────────────────
-constexpr uint8_t ADS_START_PIN   = 9;   // ADS1262 START/SYNC
-constexpr uint8_t ADS_RESET_PIN   = 8;   // ADS1262 RESET (active LOW)
-constexpr uint8_t ADS_DRDY_PIN    = 7;   // ADS1262 DRDY interrupt line
+constexpr uint8_t ADS_START_PIN   = 25;   // ADS1262 START/SYNC
+constexpr uint8_t ADS_RESET_PIN   = 26;   // ADS1262 RESET (active LOW)
+constexpr uint8_t ADS_DRDY_PIN    = 24;   // ADS1262 DRDY interrupt line
 
 // ── Ignition & Continuity ──────────────────────────────────────────────────
 constexpr uint8_t MOSFET_GATE_PIN = 6;   // Ignition MOSFET gate (HIGH = fire, default LOW = SAFE)
