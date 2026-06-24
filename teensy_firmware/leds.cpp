@@ -106,6 +106,24 @@ void LEDs::_stopBuzzer() {
     noTone(BUZZER_PIN);
 }
 
+void LEDs::selfTest() {
+    // R
+    digitalWrite(LED_RED_PIN, HIGH); delay(200);
+    digitalWrite(LED_RED_PIN, LOW);
+    // G
+    digitalWrite(LED_GREEN_PIN, HIGH); delay(200);
+    digitalWrite(LED_GREEN_PIN, LOW);
+    // B
+    digitalWrite(LED_BLUE_PIN, HIGH); delay(200);
+    digitalWrite(LED_BLUE_PIN, LOW);
+    // All on + beep
+    digitalWrite(LED_RED_PIN,   HIGH);
+    digitalWrite(LED_GREEN_PIN, HIGH);
+    digitalWrite(LED_BLUE_PIN,  HIGH);
+    tone(BUZZER_PIN, 2000); delay(300); noTone(BUZZER_PIN);
+    allOff();
+}
+
 void LEDs::allOff() {
     digitalWrite(LED_RED_PIN,   LOW);
     digitalWrite(LED_GREEN_PIN, LOW);

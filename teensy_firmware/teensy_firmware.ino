@@ -69,6 +69,7 @@ void setup() {
     initWatchdog();
     ignition.begin();
     leds.begin();
+    leds.selfTest();  // R→G→B→all+beep; confirms wiring before ADS init
     analogReadResolution(12);
     bt.begin();
     sm = new StateMachine(bt, ignition, leds);
