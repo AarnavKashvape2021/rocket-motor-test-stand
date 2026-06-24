@@ -220,6 +220,10 @@ constexpr uint8_t SPS_CODE_COUNT = 4;
 constexpr uint8_t CH_LOADCELL = 0;
 constexpr uint8_t CH_STRAIN   = 1;  // Full Wheatstone bridge (4-gauge) — hoop AIN4(+)/AIN5(−)
 
+// ── Load cell channel ADC config ─────────────────────────────────────────
+constexpr uint8_t LOADCELL_MUXP = 0x00;  // AIN0 (+)
+constexpr uint8_t LOADCELL_MUXN = 0x02;  // AIN2 (−)
+
 // ── Strain gauge channel ADC config ──────────────────────────────────────
 // Wiring: hoop bridge → AIN4(+)/AIN5(−).
 // Both channels use ratiometric reference so V_ref = V_exc cancels in formula.
