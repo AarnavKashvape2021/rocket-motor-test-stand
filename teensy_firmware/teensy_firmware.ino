@@ -1,4 +1,4 @@
-// teensy_firmware.ino — ORBIT Motor Test Stand firmware for Teensy 4.1.
+// teensy_firmware.ino — ARROW Motor Test Stand firmware for Teensy 4.1.
 // Target: Teensy 4.1 (iMXRT1062, 600 MHz Cortex-M7), Teensyduino >= 1.57
 //
 // Single-core ISR-driven architecture:
@@ -12,7 +12,7 @@
 // BT_CONN_PIN (pin 16) driven by ESP32-CAM: HIGH=TCP client connected, LOW=disconnected.
 //
 // Debug: connect USB to Teensy; open serial monitor at any baud rate.
-//   [ORBIT] = Teensy log lines
+//   [ARROW] = Teensy log lines
 //   [ADC]   = ADS1262 init log lines (from sampler.cpp)
 //   [ESP]   = ESP32 debug lines forwarded over UART
 
@@ -73,27 +73,27 @@ void setup() {
     Serial.begin(115200);
     // USB Serial on Teensy is always full-speed regardless of baud; give it a moment
     delay(200);
-    Serial.println("\n[ORBIT] ===== firmware start =====");
+    Serial.println("\n[ARROW] ===== firmware start =====");
 
-    Serial.println("[ORBIT] leds begin");
+    Serial.println("[ARROW] leds begin");
     leds.begin();
 
-    Serial.println("[ORBIT] self-test (R→G→B→all+beep)...");
+    Serial.println("[ARROW] self-test (R→G→B→all+beep)...");
     leds.selfTest();
-    Serial.println("[ORBIT] self-test done");
+    Serial.println("[ARROW] self-test done");
 
-    Serial.println("[ORBIT] ignition begin");
+    Serial.println("[ARROW] ignition begin");
     ignition.begin();
 
     analogReadResolution(12);
 
-    Serial.println("[ORBIT] comms begin (Serial3 @ 921600)");
+    Serial.println("[ARROW] comms begin (Serial3 @ 921600)");
     bt.begin();
 
-    Serial.println("[ORBIT] state machine init");
+    Serial.println("[ARROW] state machine init");
     sm = new StateMachine(bt, ignition, leds);
 
-    Serial.print("[ORBIT] flash logger begin... ");
+    Serial.print("[ARROW] flash logger begin... ");
     if (!logger.begin()) {
         Serial.println("FAIL (no QSPI flash or mount error)");
         // Non-fatal: continue without logging
@@ -101,16 +101,16 @@ void setup() {
         Serial.println("OK");
     }
 
-    Serial.println("[ORBIT] sampler begin...");
+    Serial.println("[ARROW] sampler begin...");
     sampler.begin();  // prints [ADC] lines itself
 
-    Serial.println("[ORBIT] enabling DRDY IRQ");
+    Serial.println("[ARROW] enabling DRDY IRQ");
     adc.enableDrdyIrq(drdy_isr);
 
-    Serial.println("[ORBIT] arming watchdog (last step)");
+    Serial.println("[ARROW] arming watchdog (last step)");
     initWatchdog();
 
-    Serial.println("[ORBIT] entering loop()");
+    Serial.println("[ARROW] entering loop()");
 }
 
 void loop() {
@@ -152,10 +152,10 @@ void loop() {
 
     if (sm->state == STATE_FIRING && prevState != STATE_FIRING) {
         logger.logEvent("IGNITION", micros());
-        Serial.println("[ORBIT] STATE → FIRING");
+        Serial.println("[ARROW] STATE → FIRING");
     }
     if (sm->state != prevState) {
-        Serial.print("[ORBIT] state change: ");
+        Serial.print("[ARROW] state change: ");
         Serial.print(prevState);
         Serial.print(" → ");
         Serial.println(sm->state);
@@ -168,7 +168,7 @@ void loop() {
 
     // Periodic health report every 5 s
     if (now - lastDebugMs >= 5000) {
-        Serial.print("[ORBIT] alive — state=");
+        Serial.print("[ARROW] alive — state=");
         Serial.print(sm->state);
         Serial.print("  drdy/5s=");
         Serial.print(drdyCount);

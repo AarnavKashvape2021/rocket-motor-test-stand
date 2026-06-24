@@ -98,7 +98,7 @@ constexpr uint16_t CONTINUITY_SHORT_MAX = 62;    // < this = SHORT circuit
 // ── WiFi / Comms ───────────────────────────────────────────────────────────
 // WIFI_SSID and WIFI_TCP_PORT are set in esp32_wifi_bridge/esp32_wifi_bridge.ino.
 // Defined here for documentation / cross-reference only.
-constexpr char     WIFI_AP_SSID[]      = "ORBIT-TestStand";
+constexpr char     WIFI_AP_SSID[]      = "ARROW-TestStand";
 constexpr uint16_t WIFI_TCP_PORT       = 8888;
 constexpr uint8_t  PACKET_START_BYTE   = 0xAA;
 constexpr uint16_t QUEUE_DEPTH         = 512;

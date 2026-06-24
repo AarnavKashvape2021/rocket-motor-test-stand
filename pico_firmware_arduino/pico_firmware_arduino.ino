@@ -1,4 +1,4 @@
-// pico_firmware_arduino.ino — ORBIT Motor Test Stand firmware entry point.
+// pico_firmware_arduino.ino — ARROW Motor Test Stand firmware entry point.
 // Target: Raspberry Pi Pico 2W (RP2350), Earle Philhower arduino-pico core >= 4.x
 //
 // Dual-core architecture:

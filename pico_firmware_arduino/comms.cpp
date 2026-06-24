@@ -5,7 +5,7 @@
 #include "comms.h"
 
 void BTComms::begin() {
-#if ORBIT_USE_SERIALBT
+#if ARROW_USE_SERIALBT
     // rp2040 SerialBT API uses begin(baud). Device name is set separately.
     SerialBT.setName(BT_DEVICE_NAME);
     SerialBT.begin(115200);
@@ -20,7 +20,7 @@ void BTComms::begin() {
 }
 
 bool BTComms::isConnected() {
-#if ORBIT_USE_SERIALBT
+#if ARROW_USE_SERIALBT
     // SerialBT exposes connection state via operator bool(), not connected().
     _connected = (bool)SerialBT;
 #else
@@ -33,7 +33,7 @@ bool BTComms::isConnected() {
 // ── Receive path ───────────────────────────────────────────────────────────
 
 void BTComms::_drainSerial() {
-#if ORBIT_USE_SERIALBT
+#if ARROW_USE_SERIALBT
     while (SerialBT.available()) {
         uint16_t next = (_rxHead + 1) % RX_BUF_SIZE;
         if (next == _rxTail) break;  // Buffer full; stop draining to avoid overwrite
@@ -150,7 +150,7 @@ void BTComms::sendPacket(uint8_t pktType, const uint8_t* payload, uint8_t payloa
     uint8_t  crcH = (uint8_t)(crc >> 8);     // CRC_H — sent second
 
     // Write in one burst to minimise BT fragmentation
-#if ORBIT_USE_SERIALBT
+#if ARROW_USE_SERIALBT
     SerialBT.write(scratch, 5 + payloadLen);
     SerialBT.write(crcL);
     SerialBT.write(crcH);

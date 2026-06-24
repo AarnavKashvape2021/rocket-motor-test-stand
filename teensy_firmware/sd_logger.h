@@ -1,5 +1,5 @@
 #pragma once
-// sd_logger.h — QSPI flash logger for ORBIT (Teensy 4.1).
+// sd_logger.h — QSPI flash logger for ARROW (Teensy 4.1).
 // Buffers SampleRecords in RAM, flushes to LittleFS every SD_FLUSH_INTERVAL samples.
 // Event rows (IGNITION etc.) are written and flushed immediately.
 //

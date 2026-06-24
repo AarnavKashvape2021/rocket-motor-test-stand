@@ -1,5 +1,5 @@
 #pragma once
-// sd_logger.h — SD card buffered logger for ORBIT.
+// sd_logger.h — SD card buffered logger for ARROW.
 // Buffers SampleRecords in RAM, flushes to SD every SD_FLUSH_INTERVAL samples.
 // Event rows (IGNITION etc.) are written and flushed immediately.
 //

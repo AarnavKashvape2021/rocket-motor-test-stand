@@ -49,7 +49,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("ORBIT Motor Test Stand")
+        self.setWindowTitle("ARROW Motor Test Stand")
         self.setGeometry(100, 100, 1200, 800)
         self.setObjectName("mainWindow")
 
@@ -82,7 +82,7 @@ class MainWindow(QMainWindow):
 
         title_stack = QVBoxLayout()
         title_stack.setSpacing(2)
-        title_label = QLabel("ORBIT Motor Test Stand")
+        title_label = QLabel("ARROW Motor Test Stand")
         title_label.setObjectName("titleLabel")
         subtitle_label = QLabel("Live monitoring, safe ignition control, and post-test review")
         subtitle_label.setObjectName("subtitleLabel")

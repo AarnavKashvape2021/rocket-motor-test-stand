@@ -1,6 +1,6 @@
 ---
 name: modern-gui-design
-description: "Use when building or improving desktop app UIs in React, Python/Qt, or CSS. Produces functional yet modern, beautiful, and interactive interfaces with strong layout, typography, motion, and accessibility. Use especially for the ORBIT desktop_app Qt UI."
+description: "Use when building or improving desktop app UIs in React, Python/Qt, or CSS. Produces functional yet modern, beautiful, and interactive interfaces with strong layout, typography, motion, and accessibility. Use especially for the ARROW desktop_app Qt UI."
 argument-hint: "Describe the app, target platform, and the kind of UI you want improved"
 user-invocable: true
 ---
@@ -10,7 +10,7 @@ user-invocable: true
 Create polished, interactive user interfaces that feel intentional rather than generic. Use this skill when the user wants a desktop app, dashboard, control panel, form flow, data visualization view, or settings experience to look and feel substantially better.
 
 ## For This Workspace
-- The primary target is the ORBIT desktop app in `desktop_app/`.
+- The primary target is the ARROW desktop app in `desktop_app/`.
 - Keep the existing workflow intact: connect, monitor live data, arm/disarm, calibrate, and review results.
 - Preserve safety-critical behavior and state gating in the UI; do not make fire/arm actions easier to trigger accidentally.
 - Prefer PyQt6-native layout and styling improvements over large architectural changes unless the user asks for a redesign.
@@ -51,7 +51,7 @@ Deliver interfaces that are:
 - Keep controls close to the data or action they affect.
 - Make error, warning, and disconnected states impossible to miss.
 - Preserve safety-critical flows and never hide destructive actions.
-- In the ORBIT desktop app, keep arm/fire/disarm affordances visually distinct and stateful.
+- In the ARROW desktop app, keep arm/fire/disarm affordances visually distinct and stateful.
 - Make connection, continuity, armed state, and live telemetry easy to scan at a glance.
 - Prefer a modern technical look with clear status chips, cards, and strong panel separation.
 - Avoid decorative complexity that competes with thrust data or safety status.
@@ -85,7 +85,7 @@ Deliver interfaces that are:
 - Empty, loading, connected, error, and disabled states are all handled.
 - The design still works when the window is resized.
 - The result looks deliberate, not like a default scaffold.
-- For the ORBIT desktop app, verify connect/disconnect state, armed/disarmed state, and continuity status remain obvious after styling changes.
+- For the ARROW desktop app, verify connect/disconnect state, armed/disarmed state, and continuity status remain obvious after styling changes.
 - Verify the live plot, calibration view, and results view still stay readable at the default 1200x800 window size.
 
 ## Output Expectations

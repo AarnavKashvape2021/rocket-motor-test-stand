@@ -7,7 +7,7 @@ from ui.main_window import MainWindow
 
 
 def main():
-    """Start the ORBIT Test Stand desktop application."""
+    """Start the ARROW Test Stand desktop application."""
     app = QApplication(sys.argv)
     window = MainWindow()
     window.show()

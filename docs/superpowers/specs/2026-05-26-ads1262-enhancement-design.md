@@ -7,7 +7,7 @@
 
 ## Overview
 
-Extend the ORBIT firmware from a single-channel load-cell ADC to a dual-channel (load cell + pressure) acquisition system with SD card data logging, hardware interrupt-driven sampling, a DSP filter pipeline, and full ADS1262 STATUS byte monitoring.
+Extend the ARROW firmware from a single-channel load-cell ADC to a dual-channel (load cell + pressure) acquisition system with SD card data logging, hardware interrupt-driven sampling, a DSP filter pipeline, and full ADS1262 STATUS byte monitoring.
 
 All three requirement tiers (Must Have, Should Have, Good to Have) are in scope for this implementation pass.
 
@@ -250,7 +250,7 @@ channel, timestamp_us, raw_counts, filtered_value, status_byte, clip_flag, pga_c
 ### File naming
 
 ```
-ORBIT_<boot_ms>.csv   — created on init, where boot_ms = ticks_ms() / micros() at logger init
+ARROW_<boot_ms>.csv   — created on init, where boot_ms = ticks_ms() / micros() at logger init
 ```
 
 No RTC is available; the filename is the Pico's millisecond uptime at logger init. All sample timestamps are also relative to boot (`time.ticks_us()` / `micros()`), so they are self-consistent within a session.

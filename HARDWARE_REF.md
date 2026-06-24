@@ -1,14 +1,14 @@
-# ORBIT Hardware Reference
+# ARROW Hardware Reference
 
 Revision: 2.0
 
-This guide defines physical architecture, wiring priorities, and validation checks for the ORBIT test stand.
+This guide defines physical architecture, wiring priorities, and validation checks for the ARROW test stand.
 
 > **SAFETY:** Keep igniter power physically disconnected while assembling or debugging logic subsystems.
 
 ## 1. System Architecture
 
-ORBIT has three major hardware blocks:
+ARROW has three major hardware blocks:
 
 1. Controller: Raspberry Pi Pico 2W
 2. Measurement chain: ADS1262 + load cell

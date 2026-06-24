@@ -1,7 +1,7 @@
 // comms.cpp — UART-to-ESP32-CAM packet framing for Teensy 4.1.
 // Wire format: [0xAA][SEQ_H][SEQ_L][TYPE][LEN][PAYLOAD...][CRC_L][CRC_H]
 // CRC-16/CCITT over bytes [0xAA .. end of payload], sent little-endian.
-// Serial3 (TX=pin14, RX=pin15) carries raw ORBIT frames to/from the ESP32-CAM bridge.
+// Serial3 (TX=pin14, RX=pin15) carries raw ARROW frames to/from the ESP32-CAM bridge.
 // BT_CONN_PIN is driven by ESP32-CAM: HIGH=connected, LOW=disconnected.
 
 #include "comms.h"

@@ -1,4 +1,4 @@
-// esp32_wifi_bridge.ino — WiFi AP transparent bridge for ORBIT test stand.
+// esp32_wifi_bridge.ino — WiFi AP transparent bridge for ARROW test stand.
 //
 // Creates a WiFi access point and TCP server. All bytes are forwarded verbatim
 // between the TCP socket and the Teensy 4.1 UART (Serial2, GPIO14 RX/GPIO15 TX

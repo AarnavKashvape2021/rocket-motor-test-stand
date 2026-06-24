@@ -16,10 +16,10 @@
 // Auto-detect BT Classic availability from board build flags.
 // If unavailable, compile with USB Serial transport so firmware still builds.
 #if defined(ENABLE_CLASSIC) && ENABLE_CLASSIC
-#define ORBIT_USE_SERIALBT 1
+#define ARROW_USE_SERIALBT 1
 #include <SerialBT.h>
 #else
-#define ORBIT_USE_SERIALBT 0
+#define ARROW_USE_SERIALBT 0
 #endif
 
 // Maximum supported payload size (must fit in RX ring buffer between framing bytes)

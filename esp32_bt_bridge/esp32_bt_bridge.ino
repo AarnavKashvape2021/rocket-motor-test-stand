@@ -1,7 +1,7 @@
-// esp32_bt_bridge.ino — ORBIT Bluetooth bridge for ESP32-CAM.
+// esp32_bt_bridge.ino — ARROW Bluetooth bridge for ESP32-CAM.
 // Target: AI-Thinker ESP32-CAM (classic ESP32 chip), Arduino ESP32 core >= 2.x
 //
-// This sketch is a transparent byte bridge: it forwards raw ORBIT protocol
+// This sketch is a transparent byte bridge: it forwards raw ARROW protocol
 // packets between the Teensy 4.1 (via UART2) and the desktop app (via BT SPP).
 // No packet parsing or protocol logic lives here — the Teensy owns all of that.
 //
@@ -15,7 +15,7 @@
 // GPIO 14/15 are the SD card CLK/CMD pins on this module; they are safe to
 // repurpose as UART when the ESP32-CAM's onboard SD slot is not mounted.
 //
-// Bluetooth device name: "ORBIT-TestStand"  (must match desktop app pairing)
+// Bluetooth device name: "ARROW-TestStand"  (must match desktop app pairing)
 // BT baud to desktop: 115200 (hardcoded in desktop_app/core/comms.py)
 // UART baud to Teensy: 921600 (must match UART_ESP32_BAUD in teensy_firmware/config.h)
 
@@ -44,8 +44,8 @@ void setup() {
     pinMode(BT_CONN_OUT_PIN, OUTPUT);
     digitalWrite(BT_CONN_OUT_PIN, LOW);
 
-    // Bluetooth Classic SPP — advertise as "ORBIT-TestStand"
-    SerialBT.begin("ORBIT-TestStand");
+    // Bluetooth Classic SPP — advertise as "ARROW-TestStand"
+    SerialBT.begin("ARROW-TestStand");
 
     // UART2 to Teensy with explicit pin mapping (avoids PSRAM conflict)
     TeensySerial.begin(TEENSY_BAUD, SERIAL_8N1, 14, 15);  // RX=GPIO14, TX=GPIO15
