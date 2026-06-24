@@ -68,18 +68,16 @@ static StateMachine* sm = nullptr;
 void setup() {
     leds.begin();
     leds.selfTest();  // R→G→B→all+beep; confirms wiring before ADS init
-    initWatchdog();
     ignition.begin();
-
     analogReadResolution(12);
     bt.begin();
     sm = new StateMachine(bt, ignition, leds);
     if (!logger.begin()) {
         leds.allOff();
     }
-    // Sampler init here (was in setup1() on RP2040 dual-core)
     sampler.begin();
     adc.enableDrdyIrq(drdy_isr);
+    initWatchdog();  // Start watchdog last — loop() feeds it from here
 }
 
 void loop() {
