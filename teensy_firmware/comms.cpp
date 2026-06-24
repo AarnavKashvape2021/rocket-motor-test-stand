@@ -1,14 +1,14 @@
 // comms.cpp — UART-to-ESP32-CAM packet framing for Teensy 4.1.
 // Wire format: [0xAA][SEQ_H][SEQ_L][TYPE][LEN][PAYLOAD...][CRC_L][CRC_H]
 // CRC-16/CCITT over bytes [0xAA .. end of payload], sent little-endian.
-// Serial1 (pins 0/1) carries raw ORBIT frames to/from the ESP32-CAM bridge.
+// Serial3 (pins 0/1) carries raw ORBIT frames to/from the ESP32-CAM bridge.
 // BT_CONN_PIN is driven by ESP32-CAM: HIGH=connected, LOW=disconnected.
 
 #include "comms.h"
 
 void BTComms::begin() {
-    Serial1.begin(UART_ESP32_BAUD);
-    pinMode(BT_CONN_PIN, INPUT);
+    Serial3.begin(UART_ESP32_BAUD);
+    pinMode(BT_CONN_PIN, INPUT_PULLDOWN);
     _seqCounter = 0;
     _rxHead     = 0;
     _rxTail     = 0;
@@ -23,10 +23,10 @@ bool BTComms::isConnected() {
 // ── Receive path ───────────────────────────────────────────────────────────
 
 void BTComms::_drainSerial() {
-    while (Serial1.available()) {
+    while (Serial3.available()) {
         uint16_t next = (_rxHead + 1) % RX_BUF_SIZE;
         if (next == _rxTail) break;  // Buffer full; stop draining to avoid overwrite
-        _rxBuf[_rxHead] = (uint8_t)Serial1.read();
+        _rxBuf[_rxHead] = (uint8_t)Serial3.read();
         _rxHead = next;
     }
 }
@@ -130,7 +130,7 @@ void BTComms::sendPacket(uint8_t pktType, const uint8_t* payload, uint8_t payloa
     uint8_t  crcL = (uint8_t)(crc & 0xFF);   // CRC_L — sent first (little-endian)
     uint8_t  crcH = (uint8_t)(crc >> 8);     // CRC_H — sent second
 
-    Serial1.write(scratch, 5 + payloadLen);
-    Serial1.write(crcL);
-    Serial1.write(crcH);
+    Serial3.write(scratch, 5 + payloadLen);
+    Serial3.write(crcL);
+    Serial3.write(crcH);
 }

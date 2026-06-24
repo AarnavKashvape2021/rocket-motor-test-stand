@@ -3,34 +3,18 @@
 #include "ignition.h"
 
 void Ignition::begin() {
-    // SAFETY: set gate LOW before declaring pin as output, then set OUTPUT.
-    // The external 10kΩ pull-down provides a hardware safety net during boot.
-    digitalWrite(MOSFET_GATE_PIN, LOW);
-    pinMode(MOSFET_GATE_PIN, OUTPUT);
-    digitalWrite(MOSFET_GATE_PIN, LOW);  // Redundant — belt-and-suspenders.
+    // SAFETY: set both gates LOW before declaring as output.
+    // External 10kΩ pull-downs hold both LOW during boot/reset.
+    digitalWrite(MOSFET_GATE_PIN,   LOW); pinMode(MOSFET_GATE_PIN,   OUTPUT); digitalWrite(MOSFET_GATE_PIN,   LOW);
+    digitalWrite(MOSFET_GATE_PIN_2, LOW); pinMode(MOSFET_GATE_PIN_2, OUTPUT); digitalWrite(MOSFET_GATE_PIN_2, LOW);
 
     _isFiring    = false;
     _fireEndTime = 0;
 }
 
 uint8_t Ignition::checkContinuity() {
-    // Average 10 readings for noise rejection.
-    // analogReadResolution(12) must be set in setup() for 12-bit range.
-    uint32_t sum = 0;
-    for (int i = 0; i < 10; i++) {
-        sum += (uint32_t)analogRead(CONTINUITY_PIN);
-    }
-    uint16_t avg12 = (uint16_t)(sum / 10);
-
-    if (avg12 > CONTINUITY_OPEN_MIN) {
-        return CONT_OPEN;
-    } else if (avg12 < CONTINUITY_SHORT_MAX) {
-        return CONT_SHORT;
-    } else if (avg12 >= CONTINUITY_GOOD_MIN && avg12 <= CONTINUITY_GOOD_MAX) {
-        return CONT_GOOD;
-    } else {
-        return CONT_UNKNOWN;
-    }
+    // Continuity sensing bypassed — homemade charges, no sense circuit fitted.
+    return CONT_GOOD;
 }
 
 void Ignition::fire(uint16_t pulseMs) {
@@ -38,7 +22,8 @@ void Ignition::fire(uint16_t pulseMs) {
 
     _isFiring    = true;
     _fireEndTime = millis() + (uint32_t)pulseMs;
-    digitalWrite(MOSFET_GATE_PIN, HIGH);
+    digitalWrite(MOSFET_GATE_PIN,   HIGH);
+    digitalWrite(MOSFET_GATE_PIN_2, HIGH);
 }
 
 void Ignition::update() {
@@ -48,14 +33,16 @@ void Ignition::update() {
 }
 
 void Ignition::_stopFire() {
-    digitalWrite(MOSFET_GATE_PIN, LOW);
+    digitalWrite(MOSFET_GATE_PIN,   LOW);
+    digitalWrite(MOSFET_GATE_PIN_2, LOW);
     _isFiring    = false;
     _fireEndTime = 0;
 }
 
 void Ignition::forceSafe() {
-    // Unconditional gate LOW — called from any safety/exception path.
-    digitalWrite(MOSFET_GATE_PIN, LOW);
+    // Unconditional gate LOW on both channels — called from any safety/exception path.
+    digitalWrite(MOSFET_GATE_PIN,   LOW);
+    digitalWrite(MOSFET_GATE_PIN_2, LOW);
     _isFiring    = false;
     _fireEndTime = 0;
 }

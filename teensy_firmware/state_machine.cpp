@@ -118,8 +118,8 @@ void StateMachine::_handleCommand(const InPacket& pkt) {
     switch (pkt.type) {
 
         case CMD_ARM:
-            // Allow arm only from IDLE with good continuity
-            if (pkt.payloadLen >= 2 && state == STATE_IDLE && _continuity == CONT_GOOD) {
+            // Allow arm from IDLE. Continuity check bypassed (no sense circuit fitted).
+            if (pkt.payloadLen >= 2 && state == STATE_IDLE) {
                 _armWindowS = leU16(pkt.payload);
                 if (_armWindowS == 0) _armWindowS = DEFAULT_ARM_WINDOW_S;
                 state    = STATE_ARMED;

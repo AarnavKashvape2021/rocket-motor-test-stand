@@ -22,8 +22,8 @@
 //   Pin  3: LED_GREEN_PIN
 //   Pin  4: LED_BLUE_PIN
 //   Pin  5: BUZZER_PIN      (tone() supported on Teensy)
-//   Pin  1: Serial1 TX → ESP32-CAM GPIO 15 (UART at 921600 baud)
-//   Pin  0: Serial1 RX ← ESP32-CAM GPIO 14
+//   Pin 14: Serial3 TX → ESP32-CAM GPIO 15 (UART at 921600 baud)
+//   Pin 15: Serial3 RX ← ESP32-CAM GPIO 14
 //   Pin 20: BT_CONN_PIN     (HIGH when BT connected; 10kΩ pull-down to GND)
 //   SD:     Built-in SDIO slot — no SPI wiring needed; SdFat SDIO mode
 //
@@ -50,8 +50,9 @@ constexpr uint8_t ADS_RESET_PIN   = 26;   // ADS1262 RESET (active LOW)
 constexpr uint8_t ADS_DRDY_PIN    = 24;   // ADS1262 DRDY interrupt line
 
 // ── Ignition & Continuity ──────────────────────────────────────────────────
-constexpr uint8_t MOSFET_GATE_PIN = 6;   // Ignition MOSFET gate (HIGH = fire, default LOW = SAFE)
-constexpr uint8_t CONTINUITY_PIN  = A0;  // Analog pin — 12-bit continuity voltage divider
+constexpr uint8_t MOSFET_GATE_PIN  = 18;  // Pyro channel 1 gate (HIGH = fire, default LOW = SAFE)
+constexpr uint8_t MOSFET_GATE_PIN_2 = 17; // Pyro channel 2 gate (same timing, fired simultaneously)
+constexpr uint8_t CONTINUITY_PIN   = A0; // Analog pin — reserved; continuity bypassed in firmware
 
 // ── Status Indicators ──────────────────────────────────────────────────────
 constexpr uint8_t LED_RED_PIN     = 2;   // ARM status LED
@@ -59,14 +60,14 @@ constexpr uint8_t LED_GREEN_PIN   = 3;   // SAFE status LED
 constexpr uint8_t LED_BLUE_PIN    = 4;   // Bluetooth connected LED
 constexpr uint8_t BUZZER_PIN      = 5;   // Passive piezo buzzer
 
-// ── UART to ESP32-CAM BT bridge (Serial1: TX=pin1, RX=pin0) ───────────────
-// No pin constants needed — Serial1 is hardwired to Teensy pins 0/1.
+// ── UART to ESP32-CAM BT bridge (Serial3: TX=pin14, RX=pin15) ────────────
+// No pin constants needed — Serial3 is hardwired to Teensy pins 14/15.
 constexpr uint32_t UART_ESP32_BAUD = 921600;  // Must match esp32_bt_bridge firmware
 
 // ── BT connection status from ESP32-CAM ───────────────────────────────────
 // HIGH = desktop BT client connected; LOW = disconnected.
 // Add 10kΩ pull-down to GND so pin reads LOW if ESP32-CAM is unpowered.
-constexpr uint8_t BT_CONN_PIN     = 20;
+constexpr uint8_t BT_CONN_PIN     = 16;
 
 // ── ADS1262 Configuration ──────────────────────────────────────────────────
 constexpr uint32_t ADS_SPI_BAUDRATE  = 2000000;  // 2 MHz
@@ -77,14 +78,14 @@ constexpr uint16_t ADS_DATA_RATE_SPS = 7200;      // Default operational data ra
 // ── Load Cell ──────────────────────────────────────────────────────────────
 constexpr uint16_t LOADCELL_CAPACITY_KG    = 300;
 constexpr float    LOADCELL_SENSITIVITY_MV = 2.000f;  // mV/V output at full scale
-constexpr float    LOADCELL_EXCITATION_V   = 3.3f;    // Excitation voltage
+constexpr float    LOADCELL_EXCITATION_V   = 5.0f;    // Excitation voltage
 constexpr float    LOADCELL_FULLSCALE_MV   = LOADCELL_SENSITIVITY_MV * LOADCELL_EXCITATION_V; // 6.6 mV
 
 // ── Safety Defaults ────────────────────────────────────────────────────────
 constexpr uint16_t DEFAULT_ARM_WINDOW_S    = 30;    // Auto-disarm after 30s
 constexpr uint16_t DEFAULT_FIRE_PULSE_MS   = 2000;  // MOSFET on-time in ms
 constexpr uint8_t  WATCHDOG_TIMEOUT_S      = 8;     // Hardware WDT timeout
-constexpr uint8_t  BT_DROPOUT_DISARM_S     = 3;     // Soft watchdog: disarm if BT silent 3s
+constexpr uint8_t  BT_DROPOUT_DISARM_S     = 5;     // Soft watchdog: disarm if BT silent 3s
 
 // ── Continuity ADC Thresholds (12-bit, 3.3V ref) ──────────────────────────
 // Call analogReadResolution(12) in setup() so these apply directly.
@@ -95,7 +96,7 @@ constexpr uint16_t CONTINUITY_SHORT_MAX = 62;    // < this = SHORT circuit
 
 // ── BT / Comms ─────────────────────────────────────────────────────────────
 // BT_DEVICE_NAME is advertised by the ESP32-CAM, not the Teensy.
-constexpr char     BT_DEVICE_NAME[]    = "ORBIT-TestStand";
+constexpr char     BT_DEVICE_NAME[]    = "TestStand";
 constexpr uint8_t  PACKET_START_BYTE   = 0xAA;
 constexpr uint16_t QUEUE_DEPTH         = 512;
 
@@ -214,30 +215,54 @@ constexpr uint8_t SPS_CODE_COUNT = 4;
 
 // ── Channel indices ───────────────────────────────────────────────────────
 constexpr uint8_t CH_LOADCELL = 0;
-constexpr uint8_t CH_PRESSURE = 1;
+constexpr uint8_t CH_STRAIN   = 1;  // Full Wheatstone bridge (4-gauge) — hoop AIN2(+)/AIN3(−)
 
-// ── Pressure channel ADC config ───────────────────────────────────────────
-constexpr uint8_t PRESSURE_MUXP      = 0x02;   // AIN2
-constexpr uint8_t PRESSURE_MUXN      = 0x0A;   // AINCOM
-constexpr uint8_t PRESSURE_GAIN_CODE = GAIN_1;  // 0x00
+// ── Strain gauge channel ADC config ──────────────────────────────────────
+// Wiring: hoop bridge → AIN2(+)/AIN3(−), longitudinal bridge → separate pair.
+// Both channels use ratiometric reference so V_ref = V_exc cancels in formula.
+constexpr uint8_t STRAIN_MUXP      = 0x02;   // AIN2
+constexpr uint8_t STRAIN_MUXN      = 0x03;   // AIN3 (was AINCOM for pressure)
+constexpr uint8_t STRAIN_GAIN_CODE = GAIN_32; // Same gain as load cell
 
 // ── Per-channel reference ─────────────────────────────────────────────────
 constexpr uint8_t LOADCELL_REFMUX = 0x01;  // REFP0/REFN0 ratiometric
-constexpr uint8_t PRESSURE_REFMUX = 0x00;  // Internal 2.5V
+constexpr uint8_t STRAIN_REFMUX   = 0x01;  // Ratiometric — V_ref = V_exc (was internal 2.5V)
+
+// ── Strain gauge physical constants ──────────────────────────────────────
+// Adjust GF and material constants to match your gauge spec sheet.
+constexpr float STRAIN_GAUGE_FACTOR = 2.0f;   // Gauge Factor of 120Ω foil gauges
+constexpr float STRAIN_POISSON_NU   = 0.33f;  // Poisson's ratio (Aluminum)
+constexpr float STRAIN_E_MODULUS_PA = 69e9f;  // Young's modulus in Pa (Aluminum)
+
+// ── Vessel geometry (measure at the gauge bonding location) ───────────────
+constexpr float VESSEL_INNER_RADIUS_M   = 0.0315f;  // 31.5 mm inner radius
+constexpr float VESSEL_WALL_THICKNESS_M = 0.002f;   // 2 mm wall thickness
+
+// ── Precomputed scale: offset-corrected ADC counts → chamber pressure (Pa) ─
+// Full Wheatstone bridge (2 hoop + 2 Poisson): V_out/V_exc = GF·ε·(1+ν)/2
+// Ratiometric ADC: V_out/V_exc = counts/(2^31·GAIN)
+// Thin-walled cylinder: P = ε·E·t / (r·(1-ν/2))
+// Combined: P = counts · STRAIN_COUNTS_TO_PA
+constexpr float GAIN_32_F = 32.0f;
+constexpr float STRAIN_COUNTS_TO_PA =
+    (2.0f * STRAIN_E_MODULUS_PA * VESSEL_WALL_THICKNESS_M) /
+    (2147483648.0f * GAIN_32_F * STRAIN_GAUGE_FACTOR *
+     (1.0f + STRAIN_POISSON_NU) * VESSEL_INNER_RADIUS_M *
+     (1.0f - STRAIN_POISSON_NU / 2.0f));
 
 // ── Sampler / filter parameters ───────────────────────────────────────────
 constexpr uint16_t SD_FLUSH_INTERVAL  = 500;
 constexpr uint8_t  MEDIAN_WINDOW      = 5;
 constexpr uint8_t  DRDY_TIMEOUT_MS    = 5;
 constexpr float    LOADCELL_LPF_HZ    = 100.0f;
-constexpr float    PRESSURE_LPF_HZ    = 50.0f;
+constexpr float    STRAIN_LPF_HZ      = 50.0f;
 constexpr uint16_t ZERO_SAMPLE_COUNT  = 200;
 
 // ── Physical clip range (raw ADC counts post-offset) ──────────────────────
 constexpr int32_t LOADCELL_CLIP_MIN = INT32_MIN;
 constexpr int32_t LOADCELL_CLIP_MAX = INT32_MAX;
-constexpr int32_t PRESSURE_CLIP_MIN = 0;
-constexpr int32_t PRESSURE_CLIP_MAX = INT32_MAX;
+constexpr int32_t STRAIN_CLIP_MIN   = 0;          // Pressure is non-negative
+constexpr int32_t STRAIN_CLIP_MAX   = INT32_MAX;
 
 // ── Desktop App constants (for reference) ─────────────────────────────────
 constexpr float BURN_THRESHOLD_PCT = 0.02f;  // 2% of peak

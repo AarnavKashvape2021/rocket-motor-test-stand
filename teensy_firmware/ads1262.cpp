@@ -139,9 +139,9 @@ void ADS1262::setChannel(uint8_t ch) {
         _writeReg(REG_MODE2, (uint8_t)((DR_7200 << 4) | GAIN_32));
         _writeReg(REG_REFMUX, LOADCELL_REFMUX);
     } else {
-        _writeReg(REG_INPMUX, (uint8_t)((PRESSURE_MUXP << 4) | PRESSURE_MUXN));
-        _writeReg(REG_MODE2, (uint8_t)((DR_7200 << 4) | PRESSURE_GAIN_CODE));
-        _writeReg(REG_REFMUX, PRESSURE_REFMUX);
+        _writeReg(REG_INPMUX, (uint8_t)((STRAIN_MUXP << 4) | STRAIN_MUXN));
+        _writeReg(REG_MODE2, (uint8_t)((DR_7200 << 4) | STRAIN_GAIN_CODE));
+        _writeReg(REG_REFMUX, STRAIN_REFMUX);
     }
     _currentChannel = ch;
 }
@@ -153,7 +153,7 @@ void ADS1262::enableDrdyIrq(void (*isr)()) {
 void ADS1262::setDataRate(uint8_t spsCode) {
     if (spsCode >= SPS_CODE_COUNT) return;
     uint8_t drCode = SPS_CODE_MAP[spsCode].drCode;
-    uint8_t gain   = (_currentChannel == CH_LOADCELL) ? GAIN_32 : PRESSURE_GAIN_CODE;
+    uint8_t gain   = (_currentChannel == CH_LOADCELL) ? GAIN_32 : STRAIN_GAIN_CODE;
     _writeReg(REG_MODE2, (uint8_t)((drCode << 4) | gain));
 }
 
