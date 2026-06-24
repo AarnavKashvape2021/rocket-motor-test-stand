@@ -94,9 +94,11 @@ constexpr uint16_t CONTINUITY_GOOD_MIN  = 124;   // 124–620 = GOOD continuity
 constexpr uint16_t CONTINUITY_GOOD_MAX  = 620;
 constexpr uint16_t CONTINUITY_SHORT_MAX = 62;    // < this = SHORT circuit
 
-// ── BT / Comms ─────────────────────────────────────────────────────────────
-// BT_DEVICE_NAME is advertised by the ESP32-CAM, not the Teensy.
-constexpr char     BT_DEVICE_NAME[]    = "TestStand";
+// ── WiFi / Comms ───────────────────────────────────────────────────────────
+// WIFI_SSID and WIFI_TCP_PORT are set in esp32_wifi_bridge/esp32_wifi_bridge.ino.
+// Defined here for documentation / cross-reference only.
+constexpr char     WIFI_AP_SSID[]      = "ORBIT-TestStand";
+constexpr uint16_t WIFI_TCP_PORT       = 8888;
 constexpr uint8_t  PACKET_START_BYTE   = 0xAA;
 constexpr uint16_t QUEUE_DEPTH         = 512;
 

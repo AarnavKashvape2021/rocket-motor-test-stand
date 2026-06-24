@@ -62,6 +62,11 @@ PKT_DATA_CH_LOADCELL = 0
 PKT_DATA_CH_PRESSURE = 1
 
 
+# ── WiFi / TCP transport ────────────────────────────────────────────────────
+WIFI_DEFAULT_HOST = "192.168.4.1"   # ESP32-CAM AP default gateway IP
+WIFI_TCP_PORT     = 8888            # Must match esp32_wifi_bridge firmware
+
+
 def crc16(data: bytes) -> int:
     """CRC-16/CCITT (poly=0x1021, init=0xFFFF)."""
     crc = 0xFFFF
