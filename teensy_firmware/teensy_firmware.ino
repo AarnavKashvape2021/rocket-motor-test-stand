@@ -66,16 +66,16 @@ static BTComms  bt;
 static StateMachine* sm = nullptr;
 
 void setup() {
-    initWatchdog();
-    ignition.begin();
     leds.begin();
     leds.selfTest();  // R→G→B→all+beep; confirms wiring before ADS init
+    initWatchdog();
+    ignition.begin();
+
     analogReadResolution(12);
     bt.begin();
     sm = new StateMachine(bt, ignition, leds);
     if (!logger.begin()) {
         leds.allOff();
-        leds.begin();
     }
     // Sampler init here (was in setup1() on RP2040 dual-core)
     sampler.begin();
