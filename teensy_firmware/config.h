@@ -9,22 +9,23 @@
 // This is the ONLY file where pin numbers should be defined.
 //
 // Teensy 4.1 pin assignments:
-//   Pin 11: SPI_MOSI_PIN    (ADS1262 DIN)       — default SPI bus MOSI
-//   Pin 12: SPI_MISO_PIN    (ADS1262 DOUT)      — default SPI bus MISO
-//   Pin 13: SPI_SCK_PIN     (ADS1262 SCLK)      — default SPI bus SCK
-//   Pin 10: SPI_CS_PIN      (ADS1262 CS)        — GPIO CS, active LOW
-//   Pin  9: ADS_START_PIN   (ADS1262 START/SYNC)
-//   Pin  8: ADS_RESET_PIN   (ADS1262 RESET, active LOW)
-//   Pin  7: ADS_DRDY_PIN    (ADS1262 DRDY interrupt, FALLING)
-//   Pin  6: MOSFET_GATE_PIN (Ignition, HIGH=fire; 10kΩ pull-down on PCB)
-//   Pin A0: CONTINUITY_PIN  (12-bit ADC, continuity voltage divider)
+//   Pin 11: SPI_MOSI_PIN     (ADS1262 DIN)        — default SPI bus MOSI
+//   Pin 12: SPI_MISO_PIN     (ADS1262 DOUT)       — default SPI bus MISO
+//   Pin 13: SPI_SCK_PIN      (ADS1262 SCLK)       — default SPI bus SCK
+//   Pin 10: SPI_CS_PIN       (ADS1262 CS)         — GPIO CS, active LOW
+//   Pin 25: ADS_START_PIN    (ADS1262 START/SYNC)
+//   Pin 26: ADS_RESET_PIN    (ADS1262 RESET, active LOW)
+//   Pin 24: ADS_DRDY_PIN     (ADS1262 DRDY interrupt, FALLING)
+//   Pin 18: MOSFET_GATE_PIN  (Pyro ch1, HIGH=fire; 10kΩ pull-down on PCB)
+//   Pin 17: MOSFET_GATE_PIN_2(Pyro ch2, fired simultaneously with ch1)
+//   Pin A0: CONTINUITY_PIN   (reserved; bypassed in firmware)
 //   Pin  2: LED_RED_PIN
 //   Pin  3: LED_GREEN_PIN
 //   Pin  4: LED_BLUE_PIN
-//   Pin  5: BUZZER_PIN      (tone() supported on Teensy)
+//   Pin  5: BUZZER_PIN       (tone() supported on Teensy)
 //   Pin 14: Serial3 TX → ESP32-CAM GPIO 15 (UART at 921600 baud)
 //   Pin 15: Serial3 RX ← ESP32-CAM GPIO 14
-//   Pin 20: BT_CONN_PIN     (HIGH when BT connected; 10kΩ pull-down to GND)
+//   Pin 16: BT_CONN_PIN      (HIGH when WiFi client connected; 10kΩ pull-down to GND)
 //   SD:     Built-in SDIO slot — no SPI wiring needed; SdFat SDIO mode
 //
 // TO CHANGE A PIN: Edit the constexpr below, then rebuild.
@@ -67,7 +68,7 @@ constexpr uint32_t UART_ESP32_BAUD = 921600;  // Must match esp32_wifi_bridge fi
 // ── BT connection status from ESP32-CAM ───────────────────────────────────
 // HIGH = desktop BT client connected; LOW = disconnected.
 // Add 10kΩ pull-down to GND so pin reads LOW if ESP32-CAM is unpowered.
-constexpr uint8_t BT_CONN_PIN     = 20;
+constexpr uint8_t BT_CONN_PIN     = 16;
 
 // ── ADS1262 Configuration ──────────────────────────────────────────────────
 constexpr uint32_t ADS_SPI_BAUDRATE  = 2000000;  // 2 MHz
