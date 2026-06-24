@@ -68,8 +68,8 @@ void ADS1262::configure() {
     // MODE2: DR_7200, GAIN_32 (load cell default)
     _writeReg(REG_MODE2, (uint8_t)((DR_7200 << 4) | GAIN_32));
 
-    // INPMUX: AIN0/AIN1 differential
-    _writeReg(REG_INPMUX, 0x01);
+    // INPMUX: AIN0(+)/AIN2(−) differential
+    _writeReg(REG_INPMUX, (uint8_t)((LOADCELL_MUXP << 4) | LOADCELL_MUXN));
 
     // REFMUX: REFP0/REFN0 ratiometric for load cell
     _writeReg(REG_REFMUX, LOADCELL_REFMUX);
@@ -106,6 +106,7 @@ AdcSample ADS1262::readData() {
             hardwareReset();
             delay(10);
             configure();
+            startContinuous();  // must restart after reset — configure() leaves ADC stopped
             result.error = true;
             return result;
         }
@@ -135,7 +136,7 @@ AdcSample ADS1262::readData() {
 
 void ADS1262::setChannel(uint8_t ch) {
     if (ch == CH_LOADCELL) {
-        _writeReg(REG_INPMUX, 0x01);
+        _writeReg(REG_INPMUX, (uint8_t)((LOADCELL_MUXP << 4) | LOADCELL_MUXN));
         _writeReg(REG_MODE2, (uint8_t)((DR_7200 << 4) | GAIN_32));
         _writeReg(REG_REFMUX, LOADCELL_REFMUX);
     } else {

@@ -1,8 +1,8 @@
 #pragma once
 // comms.h — UART-to-ESP32-CAM communication layer for Teensy 4.1.
-// Packets are sent/received over Serial1 (pins 0/1) at UART_ESP32_BAUD.
-// The ESP32-CAM bridges these packets transparently to Bluetooth Classic SPP.
-// Connection state is read from BT_CONN_PIN (GPIO from ESP32-CAM).
+// Packets are sent/received over Serial3 (pins 14/15) at UART_ESP32_BAUD.
+// The ESP32-CAM bridges these packets transparently via WiFi TCP (port 8888).
+// Connection state is read from BT_CONN_PIN (pin 20, driven by ESP32-CAM).
 //
 // Packet wire format (identical to desktop_app/core/comms.py):
 //   [0xAA][SEQ_H][SEQ_L][TYPE][LEN][...PAYLOAD...][CRC_L][CRC_H]
@@ -59,7 +59,7 @@ private:
     uint16_t _rxTail;  // Next read/parse position
     bool     _connected;
 
-    // Drain bytes from Serial1 into _rxBuf.
+    // Drain bytes from Serial3 into _rxBuf.
     void _drainSerial();
 
     // Try to parse one complete packet starting at _rxTail.

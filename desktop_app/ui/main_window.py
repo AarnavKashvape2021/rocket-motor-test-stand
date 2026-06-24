@@ -422,11 +422,11 @@ class MainWindow(QMainWindow):
             """
         )
 
-    def _on_connect_requested(self, port: str) -> None:
+    def _on_connect_requested(self, host: str, port: int) -> None:
         if self.comms_thread and self.comms_thread.isRunning():
             self.comms_thread.stop()
 
-        self.comms_thread = CommsThread(port)
+        self.comms_thread = CommsThread(host, port)
         self.comms_thread.connection_changed.connect(self._on_connection_changed)
         self.comms_thread.packet_received.connect(self._on_packet_received)
         self.comms_thread.start()
@@ -437,8 +437,12 @@ class MainWindow(QMainWindow):
             self.comms_thread = None
 
     def _on_connection_changed(self, connected: bool) -> None:
-        """Store connection state; UI update happens in the 30 Hz timer."""
+        """Store connection state; drive connect_panel and arm_panel immediately."""
         self._connected = connected
+        if connected:
+            self.connect_panel.set_connected(self.connect_panel._pending_address)
+        else:
+            self.connect_panel.set_disconnected()
         self.arm_panel.update_status(
             self._latest_state, self._latest_continuity, connected=connected
         )

@@ -9,22 +9,23 @@
 // This is the ONLY file where pin numbers should be defined.
 //
 // Teensy 4.1 pin assignments:
-//   Pin 11: SPI_MOSI_PIN    (ADS1262 DIN)       — default SPI bus MOSI
-//   Pin 12: SPI_MISO_PIN    (ADS1262 DOUT)      — default SPI bus MISO
-//   Pin 13: SPI_SCK_PIN     (ADS1262 SCLK)      — default SPI bus SCK
-//   Pin 10: SPI_CS_PIN      (ADS1262 CS)        — GPIO CS, active LOW
-//   Pin  9: ADS_START_PIN   (ADS1262 START/SYNC)
-//   Pin  8: ADS_RESET_PIN   (ADS1262 RESET, active LOW)
-//   Pin  7: ADS_DRDY_PIN    (ADS1262 DRDY interrupt, FALLING)
-//   Pin  6: MOSFET_GATE_PIN (Ignition, HIGH=fire; 10kΩ pull-down on PCB)
-//   Pin A0: CONTINUITY_PIN  (12-bit ADC, continuity voltage divider)
-//   Pin  2: LED_RED_PIN
-//   Pin  3: LED_GREEN_PIN
-//   Pin  4: LED_BLUE_PIN
-//   Pin  5: BUZZER_PIN      (tone() supported on Teensy)
+//   Pin 11: SPI_MOSI_PIN     (ADS1262 DIN)        — default SPI bus MOSI
+//   Pin 12: SPI_MISO_PIN     (ADS1262 DOUT)       — default SPI bus MISO
+//   Pin 13: SPI_SCK_PIN      (ADS1262 SCLK)       — default SPI bus SCK
+//   Pin 10: SPI_CS_PIN       (ADS1262 CS)         — GPIO CS, active LOW
+//   Pin 25: ADS_START_PIN    (ADS1262 START/SYNC)
+//   Pin 26: ADS_RESET_PIN    (ADS1262 RESET, active LOW)
+//   Pin 24: ADS_DRDY_PIN     (ADS1262 DRDY interrupt, FALLING)
+//   Pin 18: MOSFET_GATE_PIN  (Pyro ch1, HIGH=fire; 10kΩ pull-down on PCB)
+//   Pin 17: MOSFET_GATE_PIN_2(Pyro ch2, fired simultaneously with ch1)
+//   Pin A0: CONTINUITY_PIN   (reserved; bypassed in firmware)
+//   Pin  2: BUZZER_PIN       (tone() supported on Teensy)
+//   Pin  3: LED_RED_PIN
+//   Pin  4: LED_GREEN_PIN
+//   Pin  5: LED_BLUE_PIN
 //   Pin 14: Serial3 TX → ESP32-CAM GPIO 15 (UART at 921600 baud)
 //   Pin 15: Serial3 RX ← ESP32-CAM GPIO 14
-//   Pin 20: BT_CONN_PIN     (HIGH when BT connected; 10kΩ pull-down to GND)
+//   Pin 16: BT_CONN_PIN      (HIGH when WiFi client connected; 10kΩ pull-down to GND)
 //   SD:     Built-in SDIO slot — no SPI wiring needed; SdFat SDIO mode
 //
 // TO CHANGE A PIN: Edit the constexpr below, then rebuild.
@@ -55,14 +56,14 @@ constexpr uint8_t MOSFET_GATE_PIN_2 = 17; // Pyro channel 2 gate (same timing, f
 constexpr uint8_t CONTINUITY_PIN   = A0; // Analog pin — reserved; continuity bypassed in firmware
 
 // ── Status Indicators ──────────────────────────────────────────────────────
-constexpr uint8_t LED_RED_PIN     = 2;   // ARM status LED
-constexpr uint8_t LED_GREEN_PIN   = 3;   // SAFE status LED
-constexpr uint8_t LED_BLUE_PIN    = 4;   // Bluetooth connected LED
-constexpr uint8_t BUZZER_PIN      = 5;   // Passive piezo buzzer
+constexpr uint8_t LED_RED_PIN     = 3;   // ARM status LED
+constexpr uint8_t LED_GREEN_PIN   = 4;   // SAFE status LED
+constexpr uint8_t LED_BLUE_PIN    = 5;   // WiFi connected LED
+constexpr uint8_t BUZZER_PIN      = 2;   // Passive piezo buzzer
 
 // ── UART to ESP32-CAM BT bridge (Serial3: TX=pin14, RX=pin15) ────────────
 // No pin constants needed — Serial3 is hardwired to Teensy pins 14/15.
-constexpr uint32_t UART_ESP32_BAUD = 921600;  // Must match esp32_bt_bridge firmware
+constexpr uint32_t UART_ESP32_BAUD = 921600;  // Must match esp32_wifi_bridge firmware
 
 // ── BT connection status from ESP32-CAM ───────────────────────────────────
 // HIGH = desktop BT client connected; LOW = disconnected.
@@ -94,9 +95,11 @@ constexpr uint16_t CONTINUITY_GOOD_MIN  = 124;   // 124–620 = GOOD continuity
 constexpr uint16_t CONTINUITY_GOOD_MAX  = 620;
 constexpr uint16_t CONTINUITY_SHORT_MAX = 62;    // < this = SHORT circuit
 
-// ── BT / Comms ─────────────────────────────────────────────────────────────
-// BT_DEVICE_NAME is advertised by the ESP32-CAM, not the Teensy.
-constexpr char     BT_DEVICE_NAME[]    = "TestStand";
+// ── WiFi / Comms ───────────────────────────────────────────────────────────
+// WIFI_SSID and WIFI_TCP_PORT are set in esp32_wifi_bridge/esp32_wifi_bridge.ino.
+// Defined here for documentation / cross-reference only.
+constexpr char     WIFI_AP_SSID[]      = "ORBIT-TestStand";
+constexpr uint16_t WIFI_TCP_PORT       = 8888;
 constexpr uint8_t  PACKET_START_BYTE   = 0xAA;
 constexpr uint16_t QUEUE_DEPTH         = 512;
 
@@ -215,18 +218,22 @@ constexpr uint8_t SPS_CODE_COUNT = 4;
 
 // ── Channel indices ───────────────────────────────────────────────────────
 constexpr uint8_t CH_LOADCELL = 0;
-constexpr uint8_t CH_STRAIN   = 1;  // Full Wheatstone bridge (4-gauge) — hoop AIN2(+)/AIN3(−)
+constexpr uint8_t CH_STRAIN   = 1;  // Full Wheatstone bridge (4-gauge) — hoop AIN4(+)/AIN5(−)
+
+// ── Load cell channel ADC config ─────────────────────────────────────────
+constexpr uint8_t LOADCELL_MUXP = 0x00;  // AIN0 (+)
+constexpr uint8_t LOADCELL_MUXN = 0x02;  // AIN2 (−)
 
 // ── Strain gauge channel ADC config ──────────────────────────────────────
-// Wiring: hoop bridge → AIN2(+)/AIN3(−), longitudinal bridge → separate pair.
+// Wiring: hoop bridge → AIN4(+)/AIN5(−).
 // Both channels use ratiometric reference so V_ref = V_exc cancels in formula.
-constexpr uint8_t STRAIN_MUXP      = 0x02;   // AIN2
-constexpr uint8_t STRAIN_MUXN      = 0x03;   // AIN3 (was AINCOM for pressure)
+constexpr uint8_t STRAIN_MUXP      = 0x04;   // AIN4
+constexpr uint8_t STRAIN_MUXN      = 0x05;   // AIN5
 constexpr uint8_t STRAIN_GAIN_CODE = GAIN_32; // Same gain as load cell
 
 // ── Per-channel reference ─────────────────────────────────────────────────
-constexpr uint8_t LOADCELL_REFMUX = 0x01;  // REFP0/REFN0 ratiometric
-constexpr uint8_t STRAIN_REFMUX   = 0x01;  // Ratiometric — V_ref = V_exc (was internal 2.5V)
+constexpr uint8_t LOADCELL_REFMUX = 0x00;  // REFP0/REFN0 ratiometric (REFMUX=0x00 per datasheet)
+constexpr uint8_t STRAIN_REFMUX   = 0x00;  // REFP0/REFN0 ratiometric — V_ref = V_exc cancels
 
 // ── Strain gauge physical constants ──────────────────────────────────────
 // Adjust GF and material constants to match your gauge spec sheet.
