@@ -62,12 +62,12 @@ constexpr uint8_t BUZZER_PIN      = 5;   // Passive piezo buzzer
 
 // ── UART to ESP32-CAM BT bridge (Serial3: TX=pin14, RX=pin15) ────────────
 // No pin constants needed — Serial3 is hardwired to Teensy pins 14/15.
-constexpr uint32_t UART_ESP32_BAUD = 921600;  // Must match esp32_bt_bridge firmware
+constexpr uint32_t UART_ESP32_BAUD = 921600;  // Must match esp32_wifi_bridge firmware
 
 // ── BT connection status from ESP32-CAM ───────────────────────────────────
 // HIGH = desktop BT client connected; LOW = disconnected.
 // Add 10kΩ pull-down to GND so pin reads LOW if ESP32-CAM is unpowered.
-constexpr uint8_t BT_CONN_PIN     = 16;
+constexpr uint8_t BT_CONN_PIN     = 20;
 
 // ── ADS1262 Configuration ──────────────────────────────────────────────────
 constexpr uint32_t ADS_SPI_BAUDRATE  = 2000000;  // 2 MHz
@@ -227,8 +227,8 @@ constexpr uint8_t STRAIN_MUXN      = 0x05;   // AIN5
 constexpr uint8_t STRAIN_GAIN_CODE = GAIN_32; // Same gain as load cell
 
 // ── Per-channel reference ─────────────────────────────────────────────────
-constexpr uint8_t LOADCELL_REFMUX = 0x01;  // REFP0/REFN0 ratiometric
-constexpr uint8_t STRAIN_REFMUX   = 0x01;  // Ratiometric — V_ref = V_exc (was internal 2.5V)
+constexpr uint8_t LOADCELL_REFMUX = 0x00;  // REFP0/REFN0 ratiometric (REFMUX=0x00 per datasheet)
+constexpr uint8_t STRAIN_REFMUX   = 0x00;  // REFP0/REFN0 ratiometric — V_ref = V_exc cancels
 
 // ── Strain gauge physical constants ──────────────────────────────────────
 // Adjust GF and material constants to match your gauge spec sheet.

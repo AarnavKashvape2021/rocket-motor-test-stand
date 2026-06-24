@@ -437,8 +437,12 @@ class MainWindow(QMainWindow):
             self.comms_thread = None
 
     def _on_connection_changed(self, connected: bool) -> None:
-        """Store connection state; UI update happens in the 30 Hz timer."""
+        """Store connection state; drive connect_panel and arm_panel immediately."""
         self._connected = connected
+        if connected:
+            self.connect_panel.set_connected(self.connect_panel._pending_address)
+        else:
+            self.connect_panel.set_disconnected()
         self.arm_panel.update_status(
             self._latest_state, self._latest_continuity, connected=connected
         )

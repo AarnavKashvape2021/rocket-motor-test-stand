@@ -4,12 +4,12 @@
 // Single-core ISR-driven architecture:
 //   ISR: ADS1262 DRDY falling edge sets drdy_ready flag (< 1 µs)
 //   loop(): checks flag, calls sampler.tick() (~50 µs SPI read), queues sample,
-//           drains queue to send PKT_DATA over Serial1 → ESP32-CAM BT bridge,
+//           drains queue to send PKT_DATA over Serial3 → ESP32-CAM WiFi bridge,
 //           runs state machine, logs to SD, feeds watchdog.
 //
-// Bluetooth comms: Serial1 (pins 0/1) at 921600 baud to ESP32-CAM.
-// ESP32-CAM bridges packets transparently to desktop via BT Classic SPP @ 115200.
-// BT_CONN_PIN (pin 20) driven by ESP32-CAM: HIGH=connected, LOW=disconnected.
+// WiFi comms: Serial3 (pins 14/15) at 921600 baud to ESP32-CAM.
+// ESP32-CAM bridges packets transparently to desktop via WiFi TCP (port 8888).
+// BT_CONN_PIN (pin 20) driven by ESP32-CAM: HIGH=TCP client connected, LOW=disconnected.
 
 #include <Arduino.h>
 

@@ -54,7 +54,7 @@ static bool _parseCalJson(const char* text, int32_t& offset, int32_t& scaleX1e9,
 }
 
 Calibration loadCalibration() {
-    Calibration cal = {0, 1.0f};  // Safe defaults: no offset, unit scale
+    Calibration cal = {0, 1.0f, 0};  // Safe defaults: no offset, unit scale, zero pressure offset
 
     if (!_ensureMount()) return cal;
 

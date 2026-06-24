@@ -56,12 +56,16 @@ class ConnectPanel(QWidget):
         self.disconnect_btn.setObjectName("disconnectButton")
         layout.addWidget(self.disconnect_btn)
 
+        self._pending_address = ""
+
     def _on_connect(self) -> None:
         host = self.host_input.text().strip()
         port = self.port_input.value()
         if host:
+            self._pending_address = f"{host}:{port}"
             self.connect_requested.emit(host, port)
-            self.set_connected(f"{host}:{port}")
+            # Do not call set_connected here — wait for connection_changed signal
+            # so the UI only shows Connected once TCP is actually established.
 
     def _on_disconnect(self) -> None:
         self.disconnect_requested.emit()

@@ -50,7 +50,7 @@ DEFAULT_FIRE_PULSE_MS   = 2000    # MOSFET on-time in ms
 
 # ── Load Cell Constants ────────────────────────────────────────────────────
 LOADCELL_CAPACITY_KG    = 300     # Rudrra RSL-301-300KG
-LOADCELL_FULLSCALE_MV   = 2.000 * 3.3   # sensitivity_mv_per_v * excitation_v = 6.6 mV
+LOADCELL_FULLSCALE_MV   = 2.000 * 5.0   # sensitivity_mv_per_v * excitation_v = 10.0 mV (5V excitation)
 
 # ── PKT_DATA payload layouts ───────────────────────────────────────────────
 # v1 (legacy, 9 bytes):  [timestamp_us: uint32 LE][raw_adc: int32 LE][state: uint8]
@@ -59,7 +59,7 @@ LOADCELL_FULLSCALE_MV   = 2.000 * 3.3   # sensitivity_mv_per_v * excitation_v = 
 PKT_DATA_V1_LEN      = 9
 PKT_DATA_V2_LEN      = 15
 PKT_DATA_CH_LOADCELL = 0
-PKT_DATA_CH_PRESSURE = 1
+PKT_DATA_CH_STRAIN   = 1   # Full Wheatstone bridge (renamed from CH_PRESSURE)
 
 
 # ── WiFi / TCP transport ────────────────────────────────────────────────────

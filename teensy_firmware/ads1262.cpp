@@ -106,6 +106,7 @@ AdcSample ADS1262::readData() {
             hardwareReset();
             delay(10);
             configure();
+            startContinuous();  // must restart after reset — configure() leaves ADC stopped
             result.error = true;
             return result;
         }
