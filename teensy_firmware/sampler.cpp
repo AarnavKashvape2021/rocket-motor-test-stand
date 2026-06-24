@@ -1,4 +1,5 @@
 #include "sampler.h"
+#include "watchdog.h"
 #include <math.h>
 
 // IIR alpha = 2π·fc / (2π·fc + fs_per_channel)
@@ -19,14 +20,20 @@ Sampler::Sampler(ADS1262& adc) : _adc(adc) {
 
 void Sampler::begin() {
     if (!_adc.verifyId()) {
-        // Halt — SPI not working; watchdog will reset
-        while (true) delay(100);
+        // ADS1262 not responding — rapid red blink so fault is visible.
+        // Feed watchdog to avoid silent boot loop.
+        pinMode(LED_RED_PIN, OUTPUT);
+        while (true) {
+            digitalWrite(LED_RED_PIN, HIGH); delay(100);
+            digitalWrite(LED_RED_PIN, LOW);  delay(100);
+            feedWatchdog();
+        }
     }
     _adc.sfocal();
+    _adc.startContinuous();  // must start before _collectZeroSamples() so DRDY fires
     _collectZeroSamples();
     _adc.setChannel(CH_LOADCELL);
     _adc.setDataRate(2);  // back to 7200 SPS
-    _adc.startContinuous();
 }
 
 void Sampler::_collectZeroSamples() {
