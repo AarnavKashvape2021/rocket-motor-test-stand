@@ -217,13 +217,13 @@ constexpr uint8_t SPS_CODE_COUNT = 4;
 
 // ── Channel indices ───────────────────────────────────────────────────────
 constexpr uint8_t CH_LOADCELL = 0;
-constexpr uint8_t CH_STRAIN   = 1;  // Full Wheatstone bridge (4-gauge) — hoop AIN2(+)/AIN3(−)
+constexpr uint8_t CH_STRAIN   = 1;  // Full Wheatstone bridge (4-gauge) — hoop AIN4(+)/AIN5(−)
 
 // ── Strain gauge channel ADC config ──────────────────────────────────────
-// Wiring: hoop bridge → AIN2(+)/AIN3(−), longitudinal bridge → separate pair.
+// Wiring: hoop bridge → AIN4(+)/AIN5(−).
 // Both channels use ratiometric reference so V_ref = V_exc cancels in formula.
-constexpr uint8_t STRAIN_MUXP      = 0x02;   // AIN2
-constexpr uint8_t STRAIN_MUXN      = 0x03;   // AIN3 (was AINCOM for pressure)
+constexpr uint8_t STRAIN_MUXP      = 0x04;   // AIN4
+constexpr uint8_t STRAIN_MUXN      = 0x05;   // AIN5
 constexpr uint8_t STRAIN_GAIN_CODE = GAIN_32; // Same gain as load cell
 
 // ── Per-channel reference ─────────────────────────────────────────────────
