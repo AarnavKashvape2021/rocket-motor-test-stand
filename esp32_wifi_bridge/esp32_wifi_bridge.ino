@@ -1,59 +1,83 @@
 // esp32_wifi_bridge.ino — WiFi AP transparent bridge for ORBIT test stand.
 //
-// The ESP32-CAM creates a WiFi access point ("TestStand") and opens a
-// TCP server on port 8888. One client at a time is accepted. All bytes are
-// forwarded verbatim between the TCP socket and the Teensy 4.1 UART (Serial2,
-// GPIO 14 RX / GPIO 15 TX at 921600 baud). No packet parsing is performed —
-// the Teensy owns all framing and safety logic.
+// Creates a WiFi access point and TCP server. All bytes are forwarded verbatim
+// between the TCP socket and the Teensy 4.1 UART (Serial2, GPIO14 RX/GPIO15 TX
+// at 921600 baud). No packet parsing — the Teensy owns all framing and safety.
 //
-// WIFI_CONN_OUT_PIN (GPIO 13) is driven HIGH while a TCP client is connected
-// and LOW otherwise. The Teensy reads this on BT_CONN_PIN (pin 20) to drive
-// its 5-second dropout watchdog (disarms if LOW for > BT_DROPOUT_DISARM_S).
+// WIFI_CONN_OUT_PIN (GPIO 13) is driven HIGH while a TCP client is connected.
+// The Teensy reads this on BT_CONN_PIN (pin 16) for its dropout watchdog.
 //
-// Half-open TCP guard: if no bytes flow in either direction for
-// ACTIVITY_TIMEOUT_MS, the connection is treated as dead and torn down.
-// This handles WiFi range loss without a clean TCP disconnect.
+// Half-open TCP guard: if no bytes flow for ACTIVITY_TIMEOUT_MS, the connection
+// is treated as dead and torn down.
+//
+// Debug: each dbg() call prints to ESP32 USB Serial AND sends '#<msg>\n' over
+// TeensySerial so the Teensy forwards it to its own USB Serial as "[ESP] <msg>".
 //
 // Wiring:
-//   ESP32-CAM GPIO 14  →  Teensy pin 15 (Serial3 RX)
-//   ESP32-CAM GPIO 15  →  Teensy pin 14 (Serial3 TX)
-//   ESP32-CAM GPIO 13  →  Teensy pin 20 (BT_CONN_PIN / WIFI_CONN_PIN)
+//   ESP32-CAM GPIO 14 (RX) ← Teensy pin 14 (Serial3 TX)
+//   ESP32-CAM GPIO 15 (TX) → Teensy pin 15 (Serial3 RX)
+//   ESP32-CAM GPIO 13      → Teensy pin 16 (BT_CONN_PIN)
 
 #include <WiFi.h>
 
 // ── Configuration ──────────────────────────────────────────────────────────
-static const char*    AP_SSID              = "TestStand";
-static const char*    AP_PASS              = "Arrow@2026";   // min 8 chars for WPA2
-static const uint16_t TCP_PORT             = 8888;
-static const int      WIFI_CONN_OUT_PIN    = 13;
-static const uint32_t ACTIVITY_TIMEOUT_MS  = 3000;  // drop half-open connections after 3s silence
+static const char*    AP_SSID             = "TestStand";
+static const char*    AP_PASS             = "Arrow@2026";
+static const uint16_t TCP_PORT            = 8888;
+static const int      WIFI_CONN_OUT_PIN   = 13;
+static const uint32_t ACTIVITY_TIMEOUT_MS = 3000;
 
 // ── Peripherals ────────────────────────────────────────────────────────────
-// UART2 on GPIO 14 (RX) / 15 (TX) — avoids PSRAM pins 16/17
-HardwareSerial TeensySerial(2);
+HardwareSerial TeensySerial(2);  // UART2: RX=GPIO14, TX=GPIO15
 WiFiServer     server(TCP_PORT);
 WiFiClient     client;
 
 static uint32_t lastActivityMs = 0;
 
+// ── Debug helper ───────────────────────────────────────────────────────────
+// Prints to ESP32 USB Serial and forwards to Teensy USB Serial via UART.
+static void dbg(const char* msg) {
+    Serial.println(msg);
+    TeensySerial.print('#');
+    TeensySerial.print(msg);
+    TeensySerial.write('\n');
+}
+
+static bool clientWasConnected = false;
+
 static void dropClient() {
-    client.stop();
+    if (client) client.stop();
     digitalWrite(WIFI_CONN_OUT_PIN, LOW);
+    if (clientWasConnected) {
+        dbg("[ESP] client disconnected");
+        clientWasConnected = false;
+    }
 }
 
 void setup() {
+    Serial.begin(115200);
+
     pinMode(WIFI_CONN_OUT_PIN, OUTPUT);
     digitalWrite(WIFI_CONN_OUT_PIN, LOW);
+
+    // Init UART first so dbg() works from here on
+    TeensySerial.begin(921600, SERIAL_8N1, 14, 15);
+    dbg("[ESP] booting");
 
     WiFi.mode(WIFI_AP);
     WiFi.softAP(AP_SSID, AP_PASS);
 
-    TeensySerial.begin(921600, SERIAL_8N1, 14, 15);
+    char buf[64];
+    snprintf(buf, sizeof(buf), "[ESP] AP up: SSID=%s  IP=%s", AP_SSID,
+             WiFi.softAPIP().toString().c_str());
+    dbg(buf);
+
     server.begin();
+    snprintf(buf, sizeof(buf), "[ESP] TCP server listening on port %u", TCP_PORT);
+    dbg(buf);
 }
 
 void loop() {
-    // Accept a new client when none is connected
     if (!client || !client.connected()) {
         dropClient();
 
@@ -61,6 +85,11 @@ void loop() {
         if (client) {
             digitalWrite(WIFI_CONN_OUT_PIN, HIGH);
             lastActivityMs = millis();
+            clientWasConnected = true;
+            char buf[64];
+            snprintf(buf, sizeof(buf), "[ESP] client connected from %s",
+                     client.remoteIP().toString().c_str());
+            dbg(buf);
         }
     }
 
@@ -73,7 +102,7 @@ void loop() {
             active = true;
         }
 
-        // Teensy → WiFi (batch reads to reduce TCP overhead)
+        // Teensy → WiFi (batch to reduce TCP overhead)
         if (TeensySerial.available()) {
             uint8_t buf[256];
             int n = 0;
@@ -87,11 +116,11 @@ void loop() {
         if (active) {
             lastActivityMs = millis();
         } else if (millis() - lastActivityMs > ACTIVITY_TIMEOUT_MS) {
-            // No data for 3 s — treat as dead connection (half-open TCP guard)
+            dbg("[ESP] activity timeout — dropping half-open connection");
             dropClient();
         }
     } else {
-        // Drain Teensy UART to prevent TX buffer stall when no client
+        // No client — drain Teensy TX to prevent buffer stall
         while (TeensySerial.available()) TeensySerial.read();
     }
 }

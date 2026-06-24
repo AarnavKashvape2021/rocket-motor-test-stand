@@ -19,9 +19,9 @@ Sampler::Sampler(ADS1262& adc) : _adc(adc) {
 }
 
 void Sampler::begin() {
+    Serial.print("[ADC] verifyId... ");
     if (!_adc.verifyId()) {
-        // ADS1262 not responding — rapid red blink so fault is visible.
-        // Feed watchdog to avoid silent boot loop.
+        Serial.println("FAIL — red blink (check SPI wiring)");
         pinMode(LED_RED_PIN, OUTPUT);
         while (true) {
             digitalWrite(LED_RED_PIN, HIGH); delay(100);
@@ -29,11 +29,23 @@ void Sampler::begin() {
             feedWatchdog();
         }
     }
+    Serial.println("OK");
+
+    Serial.print("[ADC] SFOCAL... ");
     _adc.sfocal();
-    _adc.startContinuous();  // must start before _collectZeroSamples() so DRDY fires
+    Serial.println("done");
+
+    Serial.println("[ADC] startContinuous");
+    _adc.startContinuous();
+
+    Serial.println("[ADC] collecting zero samples (ch0 + ch1)...");
     _collectZeroSamples();
+    Serial.print("[ADC] offsets: ch0="); Serial.print(_offset[0]);
+    Serial.print("  ch1="); Serial.println(_offset[1]);
+
     _adc.setChannel(CH_LOADCELL);
-    _adc.setDataRate(2);  // back to 7200 SPS
+    _adc.setDataRate(2);
+    Serial.println("[ADC] ready at 7200 SPS");
 }
 
 void Sampler::_collectZeroSamples() {

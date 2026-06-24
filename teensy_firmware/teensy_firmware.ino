@@ -10,6 +10,11 @@
 // WiFi comms: Serial3 (pins 14/15) at 921600 baud to ESP32-CAM.
 // ESP32-CAM bridges packets transparently to desktop via WiFi TCP (port 8888).
 // BT_CONN_PIN (pin 16) driven by ESP32-CAM: HIGH=TCP client connected, LOW=disconnected.
+//
+// Debug: connect USB to Teensy; open serial monitor at any baud rate.
+//   [ORBIT] = Teensy log lines
+//   [ADC]   = ADS1262 init log lines (from sampler.cpp)
+//   [ESP]   = ESP32 debug lines forwarded over UART
 
 #include <Arduino.h>
 
@@ -25,14 +30,13 @@
 #include "calibration.h"
 #include "state_machine.h"
 
-// ── Sample ring buffer (single-core; no mutex needed) ─────────────────────
-// ISR only sets drdy_ready flag. All pushSample/popSample calls happen in loop().
+// ── Sample ring buffer ────────────────────────────────────────────────────
 static SampleRecord s_buf[QUEUE_DEPTH];
 static uint16_t     s_head = 0, s_tail = 0;
 
 static bool pushSample(const SampleRecord& r) {
     uint16_t next = (s_head + 1) % QUEUE_DEPTH;
-    if (next == s_tail) return false;  // Buffer full — drop oldest implicitly
+    if (next == s_tail) return false;
     s_buf[s_head] = r;
     s_head = next;
     return true;
@@ -59,41 +63,75 @@ static void drdy_isr() { drdy_ready = true; }
 // ── Subsystems ────────────────────────────────────────────────────────────
 static ADS1262  adc(0, SPI_CS_PIN, ADS_START_PIN, ADS_RESET_PIN, ADS_DRDY_PIN);
 static Sampler  sampler(adc);
-SDLogger        logger;   // non-static: extern'd by state_machine.cpp
+SDLogger        logger;
 static Ignition ignition;
 static LEDs     leds;
 static BTComms  bt;
 static StateMachine* sm = nullptr;
 
 void setup() {
+    Serial.begin(115200);
+    // USB Serial on Teensy is always full-speed regardless of baud; give it a moment
+    delay(200);
+    Serial.println("\n[ORBIT] ===== firmware start =====");
+
+    Serial.println("[ORBIT] leds begin");
     leds.begin();
-    leds.selfTest();  // R→G→B→all+beep; confirms wiring before ADS init
+
+    Serial.println("[ORBIT] self-test (R→G→B→all+beep)...");
+    leds.selfTest();
+    Serial.println("[ORBIT] self-test done");
+
+    Serial.println("[ORBIT] ignition begin");
     ignition.begin();
+
     analogReadResolution(12);
+
+    Serial.println("[ORBIT] comms begin (Serial3 @ 921600)");
     bt.begin();
+
+    Serial.println("[ORBIT] state machine init");
     sm = new StateMachine(bt, ignition, leds);
+
+    Serial.print("[ORBIT] flash logger begin... ");
     if (!logger.begin()) {
-        leds.allOff();
+        Serial.println("FAIL (no QSPI flash or mount error)");
+        // Non-fatal: continue without logging
+    } else {
+        Serial.println("OK");
     }
-    sampler.begin();
+
+    Serial.println("[ORBIT] sampler begin...");
+    sampler.begin();  // prints [ADC] lines itself
+
+    Serial.println("[ORBIT] enabling DRDY IRQ");
     adc.enableDrdyIrq(drdy_isr);
-    initWatchdog();  // Start watchdog last — loop() feeds it from here
+
+    Serial.println("[ORBIT] arming watchdog (last step)");
+    initWatchdog();
+
+    Serial.println("[ORBIT] entering loop()");
 }
 
 void loop() {
+    // Forward any ESP32 debug lines regardless of connection state
+    bt.tick();
+
     static uint32_t lastStatusMs = 0;
     static uint8_t  prevState    = STATE_IDLE;
+    static uint32_t lastDebugMs  = 0;
+    static uint32_t drdyCount    = 0;
 
-    // Service any pending DRDY — time-critical, handled first
+    // Service DRDY — time-critical, handled first
     if (drdy_ready) {
         drdy_ready = false;
+        drdyCount++;
         SampleRecord rec = sampler.tick();
         pushSample(rec);
     }
 
     SampleRecord rec;
     while (popSample(rec)) {
-        // PKT_DATA v2: [ts:uint32 LE][raw:int32 LE][filtered:float32 LE][state:uint8][ch:uint8][status:uint8]
         uint8_t payload[15];
         memcpy(payload + 0, &rec.timestamp_us, 4);
         memcpy(payload + 4, &rec.raw,          4);
@@ -106,6 +144,7 @@ void loop() {
     }
 
     uint32_t now = millis();
+
     if (now - lastStatusMs >= 500) {
         sm->sendStatus();
         lastStatusMs = now;
@@ -113,6 +152,13 @@ void loop() {
 
     if (sm->state == STATE_FIRING && prevState != STATE_FIRING) {
         logger.logEvent("IGNITION", micros());
+        Serial.println("[ORBIT] STATE → FIRING");
+    }
+    if (sm->state != prevState) {
+        Serial.print("[ORBIT] state change: ");
+        Serial.print(prevState);
+        Serial.print(" → ");
+        Serial.println(sm->state);
     }
     prevState = sm->state;
 
@@ -120,6 +166,17 @@ void loop() {
     bool hasLatest = peekLatest(latest);
     sm->update(hasLatest, hasLatest ? latest.raw : 0);
 
+    // Periodic health report every 5 s
+    if (now - lastDebugMs >= 5000) {
+        Serial.print("[ORBIT] alive — state=");
+        Serial.print(sm->state);
+        Serial.print("  drdy/5s=");
+        Serial.print(drdyCount);
+        Serial.print("  connected=");
+        Serial.println(bt.isConnected() ? "yes" : "no");
+        drdyCount    = 0;
+        lastDebugMs  = now;
+    }
+
     feedWatchdog();
-    // No delay() — loop runs as fast as possible so DRDY events are serviced promptly
 }
