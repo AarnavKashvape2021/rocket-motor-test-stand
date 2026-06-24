@@ -19,10 +19,10 @@
 //   Pin 18: MOSFET_GATE_PIN  (Pyro ch1, HIGH=fire; 10kΩ pull-down on PCB)
 //   Pin 17: MOSFET_GATE_PIN_2(Pyro ch2, fired simultaneously with ch1)
 //   Pin A0: CONTINUITY_PIN   (reserved; bypassed in firmware)
-//   Pin  2: LED_RED_PIN
-//   Pin  3: LED_GREEN_PIN
-//   Pin  4: LED_BLUE_PIN
-//   Pin  5: BUZZER_PIN       (tone() supported on Teensy)
+//   Pin  2: BUZZER_PIN       (tone() supported on Teensy)
+//   Pin  3: LED_RED_PIN
+//   Pin  4: LED_GREEN_PIN
+//   Pin  5: LED_BLUE_PIN
 //   Pin 14: Serial3 TX → ESP32-CAM GPIO 15 (UART at 921600 baud)
 //   Pin 15: Serial3 RX ← ESP32-CAM GPIO 14
 //   Pin 16: BT_CONN_PIN      (HIGH when WiFi client connected; 10kΩ pull-down to GND)
@@ -56,10 +56,10 @@ constexpr uint8_t MOSFET_GATE_PIN_2 = 17; // Pyro channel 2 gate (same timing, f
 constexpr uint8_t CONTINUITY_PIN   = A0; // Analog pin — reserved; continuity bypassed in firmware
 
 // ── Status Indicators ──────────────────────────────────────────────────────
-constexpr uint8_t LED_RED_PIN     = 2;   // ARM status LED
-constexpr uint8_t LED_GREEN_PIN   = 3;   // SAFE status LED
-constexpr uint8_t LED_BLUE_PIN    = 4;   // Bluetooth connected LED
-constexpr uint8_t BUZZER_PIN      = 5;   // Passive piezo buzzer
+constexpr uint8_t LED_RED_PIN     = 3;   // ARM status LED
+constexpr uint8_t LED_GREEN_PIN   = 4;   // SAFE status LED
+constexpr uint8_t LED_BLUE_PIN    = 5;   // WiFi connected LED
+constexpr uint8_t BUZZER_PIN      = 2;   // Passive piezo buzzer
 
 // ── UART to ESP32-CAM BT bridge (Serial3: TX=pin14, RX=pin15) ────────────
 // No pin constants needed — Serial3 is hardwired to Teensy pins 14/15.
