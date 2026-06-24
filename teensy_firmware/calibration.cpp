@@ -1,22 +1,13 @@
 // calibration.cpp — LittleFS-backed calibration load/save for Teensy 4.1.
-// Uses LittleFS_t4 on the Teensy's 8 MB QSPI flash (1 MB partition).
 // Stores a tiny JSON document without external JSON dependencies.
 
 #include "calibration.h"
-#include <LittleFS.h>
+#include "flash_store.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 static constexpr char CAL_FILE[] = "/cal.json";
-static bool _fsMounted = false;
-static LittleFS_QSPIFlash _fs;
-
-static bool _ensureMount() {
-    if (_fsMounted) return true;
-    _fsMounted = _fs.begin();
-    return _fsMounted;
-}
 
 static bool _parseCalJson(const char* text, int32_t& offset, int32_t& scaleX1e9, int32_t& pressureOffset) {
     // Accepts: {"offset":123,"scale_x1e9":456,"pressure_offset":789} with arbitrary spaces/newlines.
@@ -56,9 +47,9 @@ static bool _parseCalJson(const char* text, int32_t& offset, int32_t& scaleX1e9,
 Calibration loadCalibration() {
     Calibration cal = {0, 1.0f, 0};  // Safe defaults: no offset, unit scale, zero pressure offset
 
-    if (!_ensureMount()) return cal;
+    if (!flashBegin()) return cal;
 
-    File f = _fs.open(CAL_FILE, FILE_READ);
+    File f = FlashFS.open(CAL_FILE, FILE_READ);
     if (!f) return cal;  // File doesn't exist yet
 
     const size_t n = f.size();
@@ -87,9 +78,9 @@ Calibration loadCalibration() {
 }
 
 void saveCalibration(const Calibration& cal) {
-    if (!_ensureMount()) return;
+    if (!flashBegin()) return;
 
-    File f = _fs.open(CAL_FILE, FILE_WRITE);
+    File f = FlashFS.open(CAL_FILE, FILE_WRITE);
     if (!f) return;
 
     const int32_t sx = (int32_t)(cal.scale * 1e9f);

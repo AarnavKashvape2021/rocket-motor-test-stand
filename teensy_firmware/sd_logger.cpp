@@ -1,20 +1,18 @@
 #include "sd_logger.h"
-
-// SdFat SDIO instance — uses Teensy 4.1 built-in 4-bit SDIO slot.
-// No SPI wiring required.
-static SdFs sd;
+#include "flash_store.h"
 
 SDLogger::SDLogger() : _ready(false), _bufCount(0) {}
 
 bool SDLogger::begin() {
-    if (!sd.begin(SdioConfig(FIFO_SDIO))) {
-        return false;
-    }
+    if (!flashBegin()) return false;
+
     char filename[32];
-    snprintf(filename, sizeof(filename), "ORBIT_%lu.csv", millis());
-    if (!_file.open(filename, O_WRONLY | O_CREAT | O_TRUNC)) return false;
+    snprintf(filename, sizeof(filename), "/ORBIT_%lu.csv", millis());
+    _file = FlashFS.open(filename, FILE_WRITE);
+    if (!_file) return false;
+
     _file.println("channel,timestamp_us,raw_counts,filtered,status,clip_flag,pga_clip");
-    _file.sync();
+    _file.flush();
     _ready = true;
     return true;
 }
@@ -36,7 +34,7 @@ void SDLogger::logEvent(const char* label, uint32_t timestamp_us) {
     _file.print(label);
     _file.print(",");
     _file.println(timestamp_us);
-    _file.sync();
+    _file.flush();
 }
 
 void SDLogger::flush() {
@@ -51,7 +49,7 @@ void SDLogger::flush() {
         _file.print(r.clip_flag ? 1 : 0); _file.print(',');
         _file.println(r.pga_clip  ? 1 : 0);
     }
-    _file.sync();
+    _file.flush();
     _bufCount = 0;
 }
 
