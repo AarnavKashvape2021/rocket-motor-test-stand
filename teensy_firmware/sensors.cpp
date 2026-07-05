@@ -26,8 +26,8 @@ ThermalRecord ThermalSensors::read() {
     ThermalRecord r;
 
     if (_mlxOk) {
-        r.mlx_object_c  = _mlx.readObjectTempCelsius();
-        r.mlx_ambient_c = _mlx.readAmbientTempCelsius();
+        r.mlx_object_c  = _mlx.getObjectTempCelsius();
+        r.mlx_ambient_c = _mlx.getAmbientTempCelsius();
     } else {
         r.mlx_object_c  = NAN;
         r.mlx_ambient_c = NAN;

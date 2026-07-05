@@ -32,7 +32,7 @@ struct InPacket {
 class BTComms {
 public:
     BTComms() : _seqCounter(0), _rxHead(0), _rxTail(0), _connected(false),
-                _espDbgActive(false), _espDbgIdx(0) {}
+                _espDbgIdx(0), _espDbgActive(false) {}
 
     void begin();
     bool isConnected();
