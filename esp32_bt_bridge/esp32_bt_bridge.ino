@@ -6,9 +6,9 @@
 // No packet parsing or protocol logic lives here — the Teensy owns all of that.
 //
 // Wiring (ESP32-CAM → Teensy 4.1):
-//   GPIO 14 (UART2 RX) ← Teensy pin 1 (Serial1 TX)   cross-wired
-//   GPIO 15 (UART2 TX) → Teensy pin 0 (Serial1 RX)   cross-wired
-//   GPIO 13 (BT_CONN)  → Teensy pin 20 (BT_CONN_PIN) + 10kΩ pull-down to GND
+//   GPIO 14 (UART2 RX) ← Teensy pin 14 (Serial3 TX)   cross-wired
+//   GPIO 15 (UART2 TX) → Teensy pin 15 (Serial3 RX)   cross-wired
+//   GPIO 13 (BT_CONN)  → Teensy pin 16 (BT_CONN_PIN) + 10kΩ pull-down to GND
 //   GND ────────────── GND (common ground required)
 //
 // Note: GPIO 16/17 on the ESP32-CAM are PSRAM CS/CLK — do NOT use for UART.
@@ -16,7 +16,7 @@
 // repurpose as UART when the ESP32-CAM's onboard SD slot is not mounted.
 //
 // Bluetooth device name: "ARROW-TestStand"  (must match desktop app pairing)
-// BT baud to desktop: 115200 (hardcoded in desktop_app/core/comms.py)
+// BT baud to desktop: 115200 (BT_BAUD_RATE in desktop_app/core/config_shared.py)
 // UART baud to Teensy: 921600 (must match UART_ESP32_BAUD in teensy_firmware/config.h)
 
 #include <BluetoothSerial.h>
@@ -48,6 +48,7 @@ void setup() {
     SerialBT.begin("ARROW-TestStand");
 
     // UART2 to Teensy with explicit pin mapping (avoids PSRAM conflict)
+    TeensySerial.setRxBufferSize(2048);  // default 256 B fills in 2.8 ms at 921600 baud
     TeensySerial.begin(TEENSY_BAUD, SERIAL_8N1, 14, 15);  // RX=GPIO14, TX=GPIO15
 }
 
@@ -68,11 +69,14 @@ void loop() {
     }
 
     // ── Teensy UART → Desktop BT ─────────────────────────────────────────────
-    // Discard bytes when not connected — prevents Teensy Serial1 TX buffer
-    // from filling up and stalling the Teensy's main loop.
-    int uartAvail = TeensySerial.available();
-    while (uartAvail-- > 0) {
-        uint8_t b = (uint8_t)TeensySerial.read();
-        if (connected) SerialBT.write(b);
+    // Batch read to reduce BT transaction overhead; discard when not connected
+    // to prevent Teensy Serial3 TX buffer filling up and stalling the main loop.
+    if (TeensySerial.available()) {
+        uint8_t buf[256];
+        int n = 0;
+        while (TeensySerial.available() && n < (int)sizeof(buf)) {
+            buf[n++] = (uint8_t)TeensySerial.read();
+        }
+        if (connected) SerialBT.write(buf, n);
     }
 }

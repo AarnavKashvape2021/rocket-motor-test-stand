@@ -1,19 +1,19 @@
 """
-WiFi TCP connection widget.
-Shows IP address input, port spinbox, and Connect/Disconnect buttons.
-Defaults to the ESP32-CAM AP address (192.168.4.1:8888).
+Bluetooth serial connection widget.
+Shows COM port dropdown, refresh button, and Connect/Disconnect buttons.
 """
+import serial.tools.list_ports
 from PyQt6.QtWidgets import (
-    QWidget, QHBoxLayout, QLineEdit, QSpinBox, QPushButton, QLabel
+    QWidget, QHBoxLayout, QComboBox, QPushButton, QLabel
 )
 from PyQt6.QtCore import pyqtSignal
-from core.config_shared import WIFI_DEFAULT_HOST, WIFI_TCP_PORT
+from core.config_shared import BT_BAUD_RATE
 
 
 class ConnectPanel(QWidget):
-    """IP/port entry and connection control widget."""
+    """COM port selector and connection control widget."""
 
-    connect_requested    = pyqtSignal(str, int)  # (host, port)
+    connect_requested    = pyqtSignal(str, int)  # (port, baud)
     disconnect_requested = pyqtSignal()
 
     def __init__(self):
@@ -27,24 +27,19 @@ class ConnectPanel(QWidget):
         self.status_chip.setObjectName("connectStatusDisconnected")
         layout.addWidget(self.status_chip)
 
-        ip_label = QLabel("IP")
-        ip_label.setObjectName("connectLabel")
-        layout.addWidget(ip_label)
-
-        self.host_input = QLineEdit(WIFI_DEFAULT_HOST)
-        self.host_input.setMinimumWidth(130)
-        self.host_input.setPlaceholderText("192.168.4.1")
-        layout.addWidget(self.host_input)
-
         port_label = QLabel("Port")
         port_label.setObjectName("connectLabel")
         layout.addWidget(port_label)
 
-        self.port_input = QSpinBox()
-        self.port_input.setRange(1, 65535)
-        self.port_input.setValue(WIFI_TCP_PORT)
-        self.port_input.setMinimumWidth(70)
-        layout.addWidget(self.port_input)
+        self.port_combo = QComboBox()
+        self.port_combo.setMinimumWidth(110)
+        layout.addWidget(self.port_combo)
+
+        self.refresh_btn = QPushButton("↻")
+        self.refresh_btn.setFixedWidth(32)
+        self.refresh_btn.setToolTip("Refresh COM port list")
+        self.refresh_btn.clicked.connect(self._refresh_ports)
+        layout.addWidget(self.refresh_btn)
 
         self.connect_btn = QPushButton("Connect")
         self.connect_btn.clicked.connect(self._on_connect)
@@ -57,15 +52,23 @@ class ConnectPanel(QWidget):
         layout.addWidget(self.disconnect_btn)
 
         self._pending_address = ""
+        self._refresh_ports()
+
+    def _refresh_ports(self) -> None:
+        """Repopulate the COM port dropdown."""
+        current = self.port_combo.currentText()
+        self.port_combo.clear()
+        ports = [p.device for p in serial.tools.list_ports.comports()]
+        self.port_combo.addItems(ports)
+        # Restore previous selection if it's still present
+        if current in ports:
+            self.port_combo.setCurrentText(current)
 
     def _on_connect(self) -> None:
-        host = self.host_input.text().strip()
-        port = self.port_input.value()
-        if host:
-            self._pending_address = f"{host}:{port}"
-            self.connect_requested.emit(host, port)
-            # Do not call set_connected here — wait for connection_changed signal
-            # so the UI only shows Connected once TCP is actually established.
+        port = self.port_combo.currentText().strip()
+        if port:
+            self._pending_address = port
+            self.connect_requested.emit(port, BT_BAUD_RATE)
 
     def _on_disconnect(self) -> None:
         self.disconnect_requested.emit()
@@ -77,8 +80,8 @@ class ConnectPanel(QWidget):
         self.status_chip.setObjectName("connectStatusConnected")
         self.connect_btn.setEnabled(False)
         self.disconnect_btn.setEnabled(True)
-        self.host_input.setEnabled(False)
-        self.port_input.setEnabled(False)
+        self.port_combo.setEnabled(False)
+        self.refresh_btn.setEnabled(False)
         self.status_chip.style().unpolish(self.status_chip)
         self.status_chip.style().polish(self.status_chip)
 
@@ -88,7 +91,7 @@ class ConnectPanel(QWidget):
         self.status_chip.setObjectName("connectStatusDisconnected")
         self.connect_btn.setEnabled(True)
         self.disconnect_btn.setEnabled(False)
-        self.host_input.setEnabled(True)
-        self.port_input.setEnabled(True)
+        self.port_combo.setEnabled(True)
+        self.refresh_btn.setEnabled(True)
         self.status_chip.style().unpolish(self.status_chip)
         self.status_chip.style().polish(self.status_chip)

@@ -23,9 +23,9 @@
 //   Pin  3: LED_RED_PIN
 //   Pin  4: LED_GREEN_PIN
 //   Pin  5: LED_BLUE_PIN
-//   Pin 14: Serial3 TX → ESP32-CAM GPIO 15 (UART at 921600 baud)
-//   Pin 15: Serial3 RX ← ESP32-CAM GPIO 14
-//   Pin 16: BT_CONN_PIN      (HIGH when WiFi client connected; 10kΩ pull-down to GND)
+//   Pin 14: Serial3 TX → ESP32-CAM GPIO 14 (UART2 RX, 921600 baud)
+//   Pin 15: Serial3 RX ← ESP32-CAM GPIO 15 (UART2 TX)
+//   Pin 16: BT_CONN_PIN      (HIGH when BT client connected; 10kΩ pull-down to GND)
 //   Pin 18: MLX90614 SDA     (Wire / I2C0 SDA — default Teensy 4.1 Wire bus)
 //   Pin 19: MLX90614 SCL     (Wire / I2C0 SCL — default Teensy 4.1 Wire bus)
 //   AIN0: Load cell (+) input to ADS1262

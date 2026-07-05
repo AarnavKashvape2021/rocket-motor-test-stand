@@ -443,11 +443,11 @@ class MainWindow(QMainWindow):
             """
         )
 
-    def _on_connect_requested(self, host: str, port: int) -> None:
+    def _on_connect_requested(self, port: str, baud: int) -> None:
         if self.comms_thread and self.comms_thread.isRunning():
             self.comms_thread.stop()
 
-        self.comms_thread = CommsThread(host, port)
+        self.comms_thread = CommsThread(port, baud)
         self.comms_thread.connection_changed.connect(self._on_connection_changed)
         self.comms_thread.packet_received.connect(self._on_packet_received)
         self.comms_thread.start()

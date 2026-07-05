@@ -1,11 +1,11 @@
 """
-TCP communication thread for desktop app.
-Connects to ESP32-CAM WiFi bridge via TCP socket (host:port).
+Bluetooth serial communication thread for desktop app.
+Connects to the ESP32-CAM Bluetooth bridge (ARROW-TestStand) via a COM port.
 Runs in a background QThread. Emits Qt signals for received packets.
 Handles packet framing, CRC validation, and ACK tracking.
 """
-import socket
 import struct
+import serial
 from PyQt6.QtCore import QThread, pyqtSignal
 from core.config_shared import *
 
@@ -71,17 +71,17 @@ def parse_data_payload(payload: bytes) -> dict | None:
 
 
 class CommsThread(QThread):
-    """TCP communication thread running in background."""
+    """Bluetooth serial communication thread running in background."""
 
     # Qt signals emitted when packets are received
     packet_received    = pyqtSignal(int, int, bytes)  # (seq, pkt_type, payload)
     connection_changed = pyqtSignal(bool)              # (connected)
 
-    def __init__(self, host: str, port: int):
+    def __init__(self, port: str, baud: int = BT_BAUD_RATE):
         super().__init__()
-        self.host = host
         self.port = port
-        self._sock = None
+        self.baud = baud
+        self._serial = None
         self._running = False
         self._rx_buffer = bytearray()
         self._seq_counter = 0
@@ -89,34 +89,31 @@ class CommsThread(QThread):
     def run(self) -> None:
         """Main thread loop."""
         try:
-            self._sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            self._sock.settimeout(1.0)
-            self._sock.connect((self.host, self.port))
+            self._serial = serial.Serial(self.port, self.baud, timeout=1.0)
             self._running = True
             self.connection_changed.emit(True)
 
             while self._running:
                 try:
-                    data = self._sock.recv(4096)
-                    if not data:
-                        break  # server closed connection
-                    self._rx_buffer.extend(data)
-                    self._process_rx_buffer()
-                except socket.timeout:
-                    pass  # no data in this window; loop again
-                except OSError:
+                    data = self._serial.read(4096)
+                    if data:
+                        self._rx_buffer.extend(data)
+                        self._process_rx_buffer()
+                except serial.SerialTimeoutException:
+                    pass  # read timeout; loop again
+                except serial.SerialException:
                     break
 
         except Exception as e:
             print(f"Comms error: {e}")
         finally:
             self._running = False
-            if self._sock:
+            if self._serial and self._serial.is_open:
                 try:
-                    self._sock.close()
-                except OSError:
+                    self._serial.close()
+                except serial.SerialException:
                     pass
-                self._sock = None
+                self._serial = None
             self.connection_changed.emit(False)
 
     def _process_rx_buffer(self) -> None:
@@ -151,12 +148,12 @@ class CommsThread(QThread):
             self.packet_received.emit(seq, pkt_type, payload)
 
     def send_command(self, pkt_type: int, payload: bytes) -> None:
-        """Send a command packet over the TCP socket."""
-        if not self._sock:
+        """Send a command packet over the serial port."""
+        if not self._serial or not self._serial.is_open:
             return
         pkt = self._build_packet(pkt_type, payload)
         try:
-            self._sock.sendall(pkt)
+            self._serial.write(pkt)
         except Exception as e:
             print(f"Send error: {e}")
 
@@ -166,11 +163,11 @@ class CommsThread(QThread):
         return build_packet(pkt_type, payload, seq=seq)
 
     def stop(self) -> None:
-        """Stop the thread and close the socket."""
+        """Stop the thread and close the serial port."""
         self._running = False
-        if self._sock:
+        if self._serial and self._serial.is_open:
             try:
-                self._sock.shutdown(socket.SHUT_RDWR)
-            except OSError:
+                self._serial.cancel_read()
+            except Exception:
                 pass
         self.wait()

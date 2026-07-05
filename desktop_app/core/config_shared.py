@@ -65,9 +65,9 @@ PKT_THERMAL          = 0x03  # Teensy → PC: [obj_c:f32 LE][amb_c:f32 LE][therm
 PKT_THERMAL_LEN      = 12
 
 
-# ── WiFi / TCP transport ────────────────────────────────────────────────────
-WIFI_DEFAULT_HOST = "192.168.4.1"   # ESP32-CAM AP default gateway IP
-WIFI_TCP_PORT     = 8888            # Must match esp32_wifi_bridge firmware
+# ── Bluetooth serial transport ─────────────────────────────────────────────
+BT_BAUD_RATE      = 115200          # SPP baud presented to pyserial (BT link ignores it)
+BT_DEVICE_NAME    = "ARROW-TestStand"  # Must match BluetoothSerial.begin() in bridge sketch
 
 
 def crc16(data: bytes) -> int:
