@@ -137,15 +137,24 @@ void loop() {
 
     uint32_t now = millis();
 
-    // Read thermal sensors at 4 Hz (MLX90614 via I2C)
-    if (now - lastThermalMs >= THERMAL_INTERVAL_MS) {
+    // Read thermal sensors at 4 Hz (MLX90614 via I2C) — skipped during firing to avoid I2C latency
+    if (sm->state != STATE_FIRING && now - lastThermalMs >= THERMAL_INTERVAL_MS) {
         thermals.read();
         lastThermalMs = now;
     }
 
     if (sm->state == STATE_FIRING && prevState != STATE_FIRING) {
+        // MOSFET just turned on: lock to load cell at 7200 SPS, switch to RAM burst capture
+        sampler.lockChannel(CH_LOADCELL);
         logger.logEvent("IGNITION", micros());
-        Serial.println("[ARROW] STATE → FIRING");
+        logger.beginBurst();
+        Serial.println("[ARROW] STATE → FIRING — burst capture active (7200 SPS, LC only)");
+    }
+    if (prevState == STATE_FIRING && sm->state != STATE_FIRING) {
+        // Fire pulse complete: resume 3-channel rotation, flush burst buffer to SD
+        sampler.unlockChannel();
+        logger.endBurst();
+        Serial.println("[ARROW] burst capture flushed to SD");
     }
     if (sm->state != prevState) {
         Serial.print("[ARROW] state change: ");

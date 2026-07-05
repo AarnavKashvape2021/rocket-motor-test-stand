@@ -1,7 +1,10 @@
 #include "sd_logger.h"
 #include "flash_store.h"
 
-SDLogger::SDLogger() : _ready(false), _bufCount(0) {}
+// Burst capture buffer lives in OCRAM (DMAMEM) — 300 KB, separate from DTCM budget.
+DMAMEM static SampleRecord s_burstBuf[BURST_DEPTH];
+
+SDLogger::SDLogger() : _ready(false), _burst(false), _bufCount(0), _burstCount(0) {}
 
 bool SDLogger::begin() {
     if (!sdBegin()) return false;
@@ -17,8 +20,29 @@ bool SDLogger::begin() {
     return true;
 }
 
+void SDLogger::_writeSample(const SampleRecord& r) {
+    _file.print(r.channel);           _file.print(',');
+    _file.print(r.timestamp_us);      _file.print(',');
+    _file.print(r.raw);               _file.print(',');
+    _file.print(r.filtered, 4);       _file.print(',');
+    _file.print(r.status);            _file.print(',');
+    _file.print(r.clip_flag ? 1 : 0); _file.print(',');
+    _file.println(r.pga_clip  ? 1 : 0);
+}
+
 void SDLogger::logSample(const SampleRecord& rec) {
     if (!_ready) return;
+
+    if (_burst) {
+        // Burst mode: accumulate in OCRAM, no SD writes, no blocking
+        if (_burstCount < BURST_DEPTH) {
+            s_burstBuf[_burstCount++] = rec;
+        }
+        // Silently drop if overflow — prefer no blocking over data loss notification
+        return;
+    }
+
+    // Normal mode: RAM buffer + periodic flush
     if (_bufCount < SD_FLUSH_INTERVAL) {
         _buf[_bufCount++] = rec;
     }
@@ -40,21 +64,33 @@ void SDLogger::logEvent(const char* label, uint32_t timestamp_us) {
 void SDLogger::flush() {
     if (!_ready || _bufCount == 0) return;
     for (uint16_t i = 0; i < _bufCount; i++) {
-        const SampleRecord& r = _buf[i];
-        _file.print(r.channel);           _file.print(',');
-        _file.print(r.timestamp_us);      _file.print(',');
-        _file.print(r.raw);               _file.print(',');
-        _file.print(r.filtered, 4);       _file.print(',');
-        _file.print(r.status);            _file.print(',');
-        _file.print(r.clip_flag ? 1 : 0); _file.print(',');
-        _file.println(r.pga_clip  ? 1 : 0);
+        _writeSample(_buf[i]);
     }
     _file.flush();
     _bufCount = 0;
 }
 
+void SDLogger::beginBurst() {
+    if (!_ready) return;
+    flush();  // Commit any pending normal-mode data before switching
+    _burstCount = 0;
+    _burst      = true;
+}
+
+void SDLogger::endBurst() {
+    if (!_burst) return;
+    _burst = false;
+    // Write all captured burst samples to SD in one sequential pass
+    for (uint16_t i = 0; i < _burstCount; i++) {
+        _writeSample(s_burstBuf[i]);
+    }
+    if (_burstCount > 0) _file.flush();
+    _burstCount = 0;
+}
+
 void SDLogger::close() {
     flush();
+    if (_burst) endBurst();
     if (_file) _file.close();
     _ready = false;
 }

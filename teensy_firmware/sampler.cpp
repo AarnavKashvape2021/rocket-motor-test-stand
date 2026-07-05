@@ -10,7 +10,7 @@ static constexpr float IIR_ALPHA[3] = {
     0.0f,  // CH_THERMISTOR: no IIR — temperature computed directly in tick()
 };
 
-Sampler::Sampler(ADS1262& adc) : _adc(adc) {
+Sampler::Sampler(ADS1262& adc) : _adc(adc), _locked(false), _lockedCh(CH_LOADCELL) {
     for (int ch = 0; ch < 3; ch++) {
         _offset[ch]    = 0;
         _iirState[ch]  = 0.0f;
@@ -75,10 +75,14 @@ SampleRecord Sampler::tick() {
     AdcSample s = _adc.readData();
     uint8_t ch  = _adc.currentChannel();
 
-    // Advance MUX to next channel: LOADCELL → STRAIN → THERMISTOR → LOADCELL
-    if      (ch == CH_LOADCELL)   _adc.setChannel(CH_STRAIN);
-    else if (ch == CH_STRAIN)     _adc.setChannel(CH_THERMISTOR);
-    else                          _adc.setChannel(CH_LOADCELL);
+    if (_locked) {
+        // Stay on locked channel — do not advance MUX
+    } else {
+        // Advance MUX: LOADCELL → STRAIN → THERMISTOR → LOADCELL
+        if      (ch == CH_LOADCELL)   _adc.setChannel(CH_STRAIN);
+        else if (ch == CH_STRAIN)     _adc.setChannel(CH_THERMISTOR);
+        else                          _adc.setChannel(CH_LOADCELL);
+    }
 
     SampleRecord rec;
     rec.channel      = ch;
@@ -94,15 +98,14 @@ SampleRecord Sampler::tick() {
     }
 
     // CH_THERMISTOR: ratiometric counts → °C via Beta equation; no offset or filter
-    if (ch == CH_THERMISTOR) {
+    if (!_locked && ch == CH_THERMISTOR) {
         float fraction = (float)s.raw / 2147483648.0f;
         if (fraction > 0.001f && fraction < 0.999f) {
-            // Divider: V_AIN4/V_supply = R_therm/(R_fixed+R_therm)  →  R_therm = R_fixed*f/(1-f)
             float r     = THERM_R_FIXED * fraction / (1.0f - fraction);
             float inv_T = (1.0f / THERM_T0_K) + (1.0f / THERM_BETA) * logf(r / THERM_R0);
             rec.filtered = (1.0f / inv_T) - 273.15f;
         } else {
-            rec.filtered = NAN;  // Open or short circuit
+            rec.filtered = NAN;
         }
         rec.clip_flag = false;
         return rec;
@@ -110,10 +113,18 @@ SampleRecord Sampler::tick() {
 
     float corrected = (float)(s.raw - _offset[ch]);
     float medOut    = _medianFilter(ch, corrected);
-    float iirOut    = _iirFilter(ch, medOut);
+
+    if (_locked) {
+        // Bypass IIR during burst capture — full bandwidth, no phase delay
+        bool clipped  = false;
+        rec.filtered  = _clip(ch, medOut, clipped);
+        rec.clip_flag = clipped;
+        return rec;
+    }
+
+    float iirOut = _iirFilter(ch, medOut);
 
     if (ch == CH_STRAIN) {
-        // Convert filtered ADC counts → chamber pressure in Pa (full Wheatstone bridge)
         rec.filtered  = iirOut * STRAIN_COUNTS_TO_PA;
         rec.clip_flag = false;
     } else {
@@ -122,6 +133,17 @@ SampleRecord Sampler::tick() {
         rec.clip_flag = clipped;
     }
     return rec;
+}
+
+void Sampler::lockChannel(uint8_t ch) {
+    _adc.setChannel(ch);
+    _locked   = true;
+    _lockedCh = ch;
+}
+
+void Sampler::unlockChannel() {
+    _locked = false;
+    _adc.setChannel(CH_LOADCELL);  // Resume rotation from load cell
 }
 
 float Sampler::_medianFilter(uint8_t ch, float value) {
