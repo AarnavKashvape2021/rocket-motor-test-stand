@@ -4,11 +4,11 @@
 SDLogger::SDLogger() : _ready(false), _bufCount(0) {}
 
 bool SDLogger::begin() {
-    if (!flashBegin()) return false;
+    if (!sdBegin()) return false;
 
     char filename[32];
     snprintf(filename, sizeof(filename), "/ARROW_%lu.csv", millis());
-    _file = FlashFS.open(filename, FILE_WRITE);
+    _file = SD_FS.open(filename, O_WRONLY | O_CREAT | O_TRUNC);
     if (!_file) return false;
 
     _file.println("channel,timestamp_us,raw_counts,filtered,status,clip_flag,pga_clip");

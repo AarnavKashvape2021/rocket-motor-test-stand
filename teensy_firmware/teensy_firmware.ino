@@ -94,9 +94,9 @@ void setup() {
     Serial.println("[ARROW] state machine init");
     sm = new StateMachine(bt, ignition, leds);
 
-    Serial.print("[ARROW] flash logger begin... ");
+    Serial.print("[ARROW] SD logger begin... ");
     if (!logger.begin()) {
-        Serial.println("FAIL (no QSPI flash or mount error)");
+        Serial.println("FAIL (no SD card or mount error)");
         // Non-fatal: continue without logging
     } else {
         Serial.println("OK");

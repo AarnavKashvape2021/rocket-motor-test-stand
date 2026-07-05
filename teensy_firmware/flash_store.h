@@ -1,7 +1,7 @@
 #pragma once
-#include <LittleFS.h>
+#include <SdFat.h>
 
-// Shared LittleFS_QSPIFlash instance — mount once, used by both calibration
-// and the flash logger. flashBegin() is idempotent after first success.
-extern LittleFS_QSPIFlash FlashFS;
-bool flashBegin();
+// Shared SdFat instance — Teensy 4.1 built-in SDIO slot (4-bit FIFO_SDIO).
+// Used by both sd_logger and calibration. sdBegin() is idempotent after first success.
+extern SdFs SD_FS;
+bool sdBegin();
