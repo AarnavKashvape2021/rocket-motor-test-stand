@@ -29,6 +29,7 @@
 #include "comms.h"
 #include "calibration.h"
 #include "state_machine.h"
+#include "sensors.h"
 
 // ── Sample ring buffer ────────────────────────────────────────────────────
 static SampleRecord s_buf[QUEUE_DEPTH];
@@ -61,13 +62,14 @@ static volatile bool drdy_ready = false;
 static void drdy_isr() { drdy_ready = true; }
 
 // ── Subsystems ────────────────────────────────────────────────────────────
-static ADS1262  adc(0, SPI_CS_PIN, ADS_START_PIN, ADS_RESET_PIN, ADS_DRDY_PIN);
-static Sampler  sampler(adc);
-SDLogger        logger;
-static Ignition ignition;
-static LEDs     leds;
-static BTComms  bt;
+static ADS1262       adc(0, SPI_CS_PIN, ADS_START_PIN, ADS_RESET_PIN, ADS_DRDY_PIN);
+static Sampler       sampler(adc);
+SDLogger             logger;
+static Ignition      ignition;
+static LEDs          leds;
+static BTComms       bt;
 static StateMachine* sm = nullptr;
+static ThermalSensors thermals;
 
 void setup() {
     Serial.begin(115200);
@@ -101,6 +103,9 @@ void setup() {
         Serial.println("OK");
     }
 
+    Serial.println("[ARROW] thermal sensors begin...");
+    thermals.begin();  // prints [THERM] lines; non-fatal on MLX absence
+
     Serial.println("[ARROW] sampler begin...");
     sampler.begin();  // prints [ADC] lines itself
 
@@ -117,10 +122,11 @@ void loop() {
     // Forward any ESP32 debug lines regardless of connection state
     bt.tick();
 
-    static uint32_t lastStatusMs = 0;
-    static uint8_t  prevState    = STATE_IDLE;
-    static uint32_t lastDebugMs  = 0;
-    static uint32_t drdyCount    = 0;
+    static uint32_t lastStatusMs  = 0;
+    static uint8_t  prevState     = STATE_IDLE;
+    static uint32_t lastDebugMs   = 0;
+    static uint32_t drdyCount     = 0;
+    static uint32_t lastThermalMs = 0;
 
     // Service DRDY — time-critical, handled first
     if (drdy_ready) {
@@ -148,6 +154,17 @@ void loop() {
     if (now - lastStatusMs >= 500) {
         sm->sendStatus();
         lastStatusMs = now;
+    }
+
+    // Read thermal sensors at 4 Hz and send PKT_THERMAL
+    if (now - lastThermalMs >= THERMAL_INTERVAL_MS) {
+        ThermalRecord t = thermals.read();
+        uint8_t tpayload[12];
+        memcpy(tpayload + 0, &t.mlx_object_c,  4);
+        memcpy(tpayload + 4, &t.mlx_ambient_c, 4);
+        memcpy(tpayload + 8, &t.thermistor_c,  4);
+        bt.sendPacket(PKT_THERMAL, tpayload, 12);
+        lastThermalMs = now;
     }
 
     if (sm->state == STATE_FIRING && prevState != STATE_FIRING) {

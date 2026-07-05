@@ -59,7 +59,10 @@ LOADCELL_FULLSCALE_MV   = 2.000 * 5.0   # sensitivity_mv_per_v * excitation_v = 
 PKT_DATA_V1_LEN      = 9
 PKT_DATA_V2_LEN      = 15
 PKT_DATA_CH_LOADCELL = 0
-PKT_DATA_CH_STRAIN   = 1   # Full Wheatstone bridge (renamed from CH_PRESSURE)
+PKT_DATA_CH_STRAIN   = 1   # Full Wheatstone bridge
+
+PKT_THERMAL          = 0x03  # Teensy → PC: [obj_c:f32 LE][amb_c:f32 LE][therm_c:f32 LE]
+PKT_THERMAL_LEN      = 12
 
 
 # ── WiFi / TCP transport ────────────────────────────────────────────────────

@@ -1,6 +1,6 @@
 #pragma once
 // sampler.h — Dual-channel ADS1262 orchestration + filter pipeline.
-// Owns the ADS1262. Core 1 calls tick() when drdy_ready is set.
+// Owns the ADS1262. tick() is called from loop() when drdy_ready is set.
 
 #include <Arduino.h>
 #include "config.h"
@@ -21,7 +21,7 @@ public:
     explicit Sampler(ADS1262& adc);
 
     // Boot sequence: verifyId, sfocal, zero-sample collection, filter pre-warm.
-    // Call from setup1() before startContinuous().
+    // Call from setup() before startContinuous().
     void begin();
 
     // Process one sample for the current channel, switch MUX to next channel.

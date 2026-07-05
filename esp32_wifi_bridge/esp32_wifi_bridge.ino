@@ -1,8 +1,10 @@
 // esp32_wifi_bridge.ino — WiFi AP transparent bridge for ARROW test stand.
 //
 // Creates a WiFi access point and TCP server. All bytes are forwarded verbatim
-// between the TCP socket and the Teensy 4.1 UART (Serial2, GPIO14 RX/GPIO15 TX
-// at 921600 baud). No packet parsing — the Teensy owns all framing and safety.
+// between the TCP socket and the Teensy 4.1 UART at 921600 baud.
+// Uses HardwareSerial(1) (UART1) remapped to GPIO14/15 — UART2 is avoided
+// because ESP32-CAM ties GPIO16/17 to PSRAM internally. No packet parsing —
+// the Teensy owns all framing and safety.
 //
 // WIFI_CONN_OUT_PIN (GPIO 13) is driven HIGH while a TCP client is connected.
 // The Teensy reads this on BT_CONN_PIN (pin 16) for its dropout watchdog.
@@ -28,7 +30,7 @@ static const int      WIFI_CONN_OUT_PIN   = 13;
 static const uint32_t ACTIVITY_TIMEOUT_MS = 3000;
 
 // ── Peripherals ────────────────────────────────────────────────────────────
-HardwareSerial TeensySerial(2);  // UART2: RX=GPIO14, TX=GPIO15
+HardwareSerial TeensySerial(1);  // UART1 remapped: RX=GPIO14, TX=GPIO15
 WiFiServer     server(TCP_PORT);
 WiFiClient     client;
 

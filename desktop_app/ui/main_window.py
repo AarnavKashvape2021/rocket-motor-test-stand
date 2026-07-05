@@ -20,6 +20,8 @@ from core.comms import CommsThread, parse_data_payload
 from core.config_shared import (
     PKT_DATA,
     PKT_STATUS,
+    PKT_THERMAL,
+    PKT_THERMAL_LEN,
     CMD_TARE,
     CMD_ARM,
     CMD_FIRE,
@@ -33,6 +35,8 @@ from core.config_shared import (
     CONT_GOOD,
     CONT_OPEN,
     CONT_SHORT,
+    PKT_DATA_CH_LOADCELL,
+    PKT_DATA_CH_STRAIN,
     state_label,
     continuity_label,
 )
@@ -419,6 +423,20 @@ class MainWindow(QMainWindow):
                 background: #243244;
                 border-color: #33475e;
             }
+            QFrame#thermalRow {
+                background: #111a24;
+                border: 1px solid #243244;
+                border-radius: 10px;
+            }
+            QLabel#thermalChip {
+                background: #18212c;
+                color: #c7d4e3;
+                border: 1px solid #2a394a;
+                border-radius: 999px;
+                padding: 5px 12px;
+                font-size: 9.5pt;
+                font-weight: 600;
+            }
             """
         )
 
@@ -452,9 +470,21 @@ class MainWindow(QMainWindow):
         if pkt_type == PKT_DATA:
             parsed = parse_data_payload(payload)
             if parsed is None:
-                return  # unrecognised payload length — drop silently
-            self.data_buffer.append(parsed['timestamp_us'], parsed['raw_counts'], self.calibration)
+                return
+            ch = parsed['channel']
+            if ch == PKT_DATA_CH_LOADCELL:
+                # filtered = zero-corrected IIR counts; scale converts to N
+                force_n = parsed['filtered'] * self.calibration['scale']
+                self.data_buffer.append_thrust(parsed['timestamp_us'], force_n)
+            elif ch == PKT_DATA_CH_STRAIN:
+                # filtered already converted to Pa by firmware
+                self.data_buffer.append_pressure(parsed['timestamp_us'], parsed['filtered'])
             self._latest_state = parsed['state']
+
+        elif pkt_type == PKT_THERMAL:
+            if len(payload) == PKT_THERMAL_LEN:
+                obj, amb, therm = struct.unpack('<fff', payload)
+                self.data_buffer.update_thermal(obj, amb, therm)
 
         elif pkt_type == PKT_STATUS:
             if len(payload) != 7:

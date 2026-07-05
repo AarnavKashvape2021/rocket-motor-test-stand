@@ -33,7 +33,7 @@ public:
     // On timeout, triggers hardwareReset() + configure() before returning.
     AdcSample readData();
 
-    // Switch MUX, gain, and reference for the given channel (CH_LOADCELL / CH_PRESSURE).
+    // Switch MUX, gain, and reference for the given channel (CH_LOADCELL / CH_STRAIN).
     void setChannel(uint8_t ch);
 
     // Attach a FALLING-edge interrupt on DRDY pin; ISR should set a volatile flag.

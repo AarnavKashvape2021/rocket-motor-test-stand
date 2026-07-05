@@ -271,5 +271,27 @@ constexpr int32_t LOADCELL_CLIP_MAX = INT32_MAX;
 constexpr int32_t STRAIN_CLIP_MIN   = 0;          // Pressure is non-negative
 constexpr int32_t STRAIN_CLIP_MAX   = INT32_MAX;
 
+// ── MLX90614 Non-contact IR Temperature Sensor ────────────────────────────
+// I2C via Wire1 using alternate back-pad pins on Teensy 4.1.
+// Wire (pins 18/19) conflicts with MOSFET gates; Wire1 default (24/25) conflicts
+// with ADS1262. Wire1 alternate (37=SCL, 38=SDA) uses back-of-board solderpads.
+constexpr uint8_t  MLX_SDA_PIN      = 38;  // Wire1 alt SDA (Teensy 4.1 back pad)
+constexpr uint8_t  MLX_SCL_PIN      = 37;  // Wire1 alt SCL (Teensy 4.1 back pad)
+constexpr uint8_t  MLX90614_ADDR    = 0x5A;  // Default I2C address
+
+// ── NTC Thermistor (10kΩ NTC + 10kΩ pull-up to 3.3V) ────────────────────
+// Circuit: 3.3V → R_fixed(10kΩ) → [THERMISTOR_PIN] → NTC(10kΩ@25°C) → GND
+constexpr uint8_t  THERMISTOR_PIN   = 21;      // A7 — free analog pin, main header
+constexpr float    THERM_R_FIXED    = 10000.0f; // Fixed resistor (Ω)
+constexpr float    THERM_R0         = 10000.0f; // Thermistor resistance at T0 (Ω)
+constexpr float    THERM_T0_K       = 298.15f;  // Reference temp (25°C in K)
+constexpr float    THERM_BETA       = 3950.0f;  // Beta coefficient — verify against your datasheet
+
+// ── Thermal sensor polling ─────────────────────────────────────────────────
+constexpr uint16_t THERMAL_INTERVAL_MS = 250;  // Read temps at 4 Hz
+
+// ── PKT_THERMAL ───────────────────────────────────────────────────────────
+constexpr uint8_t PKT_THERMAL = 0x03;  // Teensy → PC: [obj_c:f32][amb_c:f32][therm_c:f32]
+
 // ── Desktop App constants (for reference) ─────────────────────────────────
 constexpr float BURN_THRESHOLD_PCT = 0.02f;  // 2% of peak

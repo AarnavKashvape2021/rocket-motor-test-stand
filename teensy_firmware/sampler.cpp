@@ -106,7 +106,6 @@ SampleRecord Sampler::tick() {
 float Sampler::_medianFilter(uint8_t ch, float value) {
     _medianBuf[ch][_medianIdx[ch]] = value;
     _medianIdx[ch] = (_medianIdx[ch] + 1) % MEDIAN_WINDOW;
-    // Selection sort the window (MEDIAN_WINDOW=5 — cheap enough)
     float tmp[MEDIAN_WINDOW];
     memcpy(tmp, _medianBuf[ch], sizeof(tmp));
     for (int i = 0; i < MEDIAN_WINDOW - 1; i++)
