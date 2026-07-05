@@ -20,6 +20,7 @@
 // UART baud to Teensy: 921600 (must match UART_ESP32_BAUD in teensy_firmware/config.h)
 
 #include <BluetoothSerial.h>
+#include <esp_bt.h>
 
 #if !defined(CONFIG_BT_ENABLED) || !defined(CONFIG_BLUEDROID_ENABLED)
 #  error "Bluetooth Classic is not enabled. Use the original ESP32 or ESP32-S3, not C3/C6/H2."
@@ -43,6 +44,10 @@ void setup() {
     // BT connection status output — start LOW (not connected)
     pinMode(BT_CONN_OUT_PIN, OUTPUT);
     digitalWrite(BT_CONN_OUT_PIN, LOW);
+
+    // Reduce BT TX power to prevent brownout on ESP32-CAM's AMS1117 regulator.
+    // Default is +9 dBm; 0 dBm is sufficient range for a bench test stand.
+    esp_bredr_tx_power_set(ESP_PWR_LVL_N0, ESP_PWR_LVL_N0);
 
     // Bluetooth Classic SPP — advertise as "ARROW-TestStand"
     SerialBT.begin("ARROW-TestStand");
