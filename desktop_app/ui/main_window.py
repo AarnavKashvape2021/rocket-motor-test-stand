@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 from PyQt6.QtCore import QTimer
+from core.analysis import run_full_analysis
 from core.comms import CommsThread, parse_data_payload
 from core.config_shared import (
     PKT_DATA,
@@ -64,6 +65,7 @@ class MainWindow(QMainWindow):
         # Cached state from incoming packets — updated by packets, read by timer
         self._connected = False
         self._latest_state = STATE_IDLE
+        self._prev_state = STATE_IDLE
         self._latest_continuity = CONT_UNKNOWN
         self._latest_battery_mv = 0
         self._latest_arm_remaining_s = 0
@@ -506,6 +508,15 @@ class MainWindow(QMainWindow):
         # Update header chips
         state = self._latest_state
         continuity = self._latest_continuity
+
+        # Trigger analysis on FIRING → COOLDOWN transition (fire complete)
+        if self._prev_state == STATE_FIRING and state == STATE_COOLDOWN:
+            ts, fn = self.data_buffer.get_all()
+            if len(ts) > 0:
+                analysis = run_full_analysis(ts, fn)
+                self.results_panel.display_results(analysis, ts, fn)
+                self.tabs.setCurrentWidget(self.results_panel)
+        self._prev_state = state
 
         if self._connected:
             self.connection_chip.setText("Connected")

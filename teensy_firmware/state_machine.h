@@ -41,6 +41,6 @@ private:
 
     uint32_t     _lastBtActivity; // millis() of last confirmed BT activity
 
-    void _handleCommand(const InPacket& pkt);
+    uint8_t _handleCommand(const InPacket& pkt);
     void _forceSafe();
 };

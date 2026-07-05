@@ -63,11 +63,15 @@ void setup() {
     digitalWrite(WIFI_CONN_OUT_PIN, LOW);
 
     // Init UART first so dbg() works from here on
+    TeensySerial.setRxBufferSize(2048);  // default 256 B fills in 2.8 ms at 921600 baud
     TeensySerial.begin(921600, SERIAL_8N1, 14, 15);
     dbg("[ESP] booting");
 
     WiFi.mode(WIFI_AP);
-    WiFi.softAP(AP_SSID, AP_PASS);
+    if (!WiFi.softAP(AP_SSID, AP_PASS)) {
+        dbg("[ESP] softAP() failed — halting");
+        while (true) delay(1000);
+    }
 
     char buf[64];
     snprintf(buf, sizeof(buf), "[ESP] AP up: SSID=%s  IP=%s", AP_SSID,
@@ -111,8 +115,12 @@ void loop() {
             while (TeensySerial.available() && n < (int)sizeof(buf)) {
                 buf[n++] = TeensySerial.read();
             }
-            client.write(buf, n);
-            active = true;
+            if (client.write(buf, n) < (size_t)n) {
+                dbg("[ESP] TCP write short — dropping client");
+                dropClient();
+            } else {
+                active = true;
+            }
         }
 
         if (active) {

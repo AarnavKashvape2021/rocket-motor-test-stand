@@ -76,7 +76,6 @@ class CommsThread(QThread):
     # Qt signals emitted when packets are received
     packet_received    = pyqtSignal(int, int, bytes)  # (seq, pkt_type, payload)
     connection_changed = pyqtSignal(bool)              # (connected)
-    status_updated     = pyqtSignal(dict)              # (status_dict)
 
     def __init__(self, host: str, port: int):
         super().__init__()

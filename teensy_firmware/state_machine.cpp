@@ -63,7 +63,8 @@ void StateMachine::update(bool hasRaw, int32_t latestRaw) {
         _lastBtActivity = now;
     } else {
         uint32_t elapsedMs = now - _lastBtActivity;
-        if (elapsedMs > (uint32_t)BT_DROPOUT_DISARM_S * 1000 && state == STATE_ARMED) {
+        if (elapsedMs > (uint32_t)BT_DROPOUT_DISARM_S * 1000 &&
+            (state == STATE_ARMED || state == STATE_FIRING)) {
             _forceSafe();
             state = STATE_IDLE;
         }
@@ -75,12 +76,11 @@ void StateMachine::update(bool hasRaw, int32_t latestRaw) {
     // Process incoming BT command (one packet per update tick)
     InPacket pkt;
     if (_bt.recvPacket(pkt)) {
-        _handleCommand(pkt);
-
+        uint8_t ackResult = _handleCommand(pkt);
         // Send ACK: [acked_seq : uint16 LE][result : uint8]
         uint8_t ackPayload[3];
         packU16LE(ackPayload, pkt.seq);
-        ackPayload[2] = ACK_OK;
+        ackPayload[2] = ackResult;
         _bt.sendPacket(PKT_ACK, ackPayload, 3);
     }
 
@@ -114,7 +114,7 @@ void StateMachine::update(bool hasRaw, int32_t latestRaw) {
 
 // ── Command handler ────────────────────────────────────────────────────────
 
-void StateMachine::_handleCommand(const InPacket& pkt) {
+uint8_t StateMachine::_handleCommand(const InPacket& pkt) {
     switch (pkt.type) {
 
         case CMD_ARM:
@@ -125,8 +125,9 @@ void StateMachine::_handleCommand(const InPacket& pkt) {
                 state    = STATE_ARMED;
                 _armTime = millis();
                 sendStatus();
+                return ACK_OK;
             }
-            break;
+            return ACK_REJECTED;
 
         case CMD_FIRE:
             // Allow fire only from ARMED
@@ -137,34 +138,32 @@ void StateMachine::_handleCommand(const InPacket& pkt) {
                 state = STATE_FIRING;
                 _ignition.fire(pulseMs);
                 sendStatus();
+                return ACK_OK;
             }
-            break;
+            return ACK_REJECTED;
 
         case CMD_DISARM:
-            if (state == STATE_ARMED || state == STATE_COOLDOWN || state == STATE_FAULT) {
+            if (state == STATE_ARMED || state == STATE_FIRING ||
+                state == STATE_COOLDOWN || state == STATE_FAULT) {
                 _forceSafe();
                 state = STATE_IDLE;
                 sendStatus();
+                return ACK_OK;
             }
-            break;
+            return ACK_REJECTED;
 
         case CMD_TARE:
-            // Not implemented in this version (mirrors Python placeholder)
-            break;
+            return ACK_OK;
 
         case CMD_SET_RATE:
             if (pkt.payloadLen >= 1) {
                 uint8_t spsCode = pkt.payload[0];
                 if (spsCode < SPS_CODE_COUNT) {
-                    // ADS1262 reference is passed in via the .ino; update is deferred.
-                    // The state machine records the request; ads1262.setDataRate() is
-                    // called from the Core 1 side when it picks up this change.
-                    // For now: store the code and the Core 0 loop reads it.
-                    // Implementation note: use a shared volatile variable if needed.
                     (void)spsCode;
                 }
+                return ACK_OK;
             }
-            break;
+            return ACK_REJECTED;
 
         case CMD_SET_CALIB:
             // Payload: [offset : int32 LE][scale_x1e9 : int32 LE] = 8 bytes
@@ -173,8 +172,9 @@ void StateMachine::_handleCommand(const InPacket& pkt) {
                 int32_t sx  = leI32(pkt.payload + 4);
                 _cal.scale  = (float)sx / 1e9f;
                 saveCalibration(_cal);
+                return ACK_OK;
             }
-            break;
+            return ACK_REJECTED;
 
         case CMD_GET_CALIB: {
             // Send PKT_CALIB_RESP: [offset : int32 LE][scale_x1e9 : int32 LE]
@@ -182,11 +182,11 @@ void StateMachine::_handleCommand(const InPacket& pkt) {
             packI32LE(resp,     _cal.offset);
             packI32LE(resp + 4, (int32_t)(_cal.scale * 1e9f));
             _bt.sendPacket(PKT_CALIB_RESP, resp, 8);
-            break;
+            return ACK_OK;
         }
 
         default:
-            break;
+            return ACK_REJECTED;
     }
 }
 

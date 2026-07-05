@@ -72,6 +72,8 @@ static StateMachine* sm = nullptr;
 static ThermalSensors thermals;
 
 void setup() {
+    ignition.begin();  // Drive MOSFET gate LOW immediately — must be first
+
     Serial.begin(115200);
     // USB Serial on Teensy is always full-speed regardless of baud; give it a moment
     delay(200);
@@ -83,9 +85,6 @@ void setup() {
     Serial.println("[ARROW] self-test (R→G→B→all+beep)...");
     leds.selfTest();
     Serial.println("[ARROW] self-test done");
-
-    Serial.println("[ARROW] ignition begin");
-    ignition.begin();
 
     analogReadResolution(12);
 

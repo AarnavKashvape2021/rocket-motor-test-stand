@@ -86,7 +86,7 @@ class DataBuffer:
             self._wi_press  = self._cnt_press  = 0
             self._ts_thrust.fill(0); self._fn_thrust.fill(0)
             self._ts_press.fill(0);  self._pa_press.fill(0)
-        self.thermal_mlx_obj = self.thermal_mlx_amb = self.thermal_therm = math.nan
+            self.thermal_mlx_obj = self.thermal_mlx_amb = self.thermal_therm = math.nan
 
     # ── Internal helpers ─────────────────────────────────────────────────────
 
