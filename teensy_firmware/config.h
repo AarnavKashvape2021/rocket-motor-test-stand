@@ -16,8 +16,8 @@
 //   Pin 25: ADS_START_PIN    (ADS1262 START/SYNC)
 //   Pin 26: ADS_RESET_PIN    (ADS1262 RESET, active LOW)
 //   Pin 24: ADS_DRDY_PIN     (ADS1262 DRDY interrupt, FALLING)
-//   Pin 18: MOSFET_GATE_PIN  (Pyro ch1, HIGH=fire; 10kΩ pull-down on PCB)
-//   Pin 17: MOSFET_GATE_PIN_2(Pyro ch2, fired simultaneously with ch1)
+//   Pin 23: MOSFET_GATE_PIN  (Pyro ch1, HIGH=fire; 10kΩ pull-down on PCB)
+//   Pin 22: MOSFET_GATE_PIN_2(Pyro ch2, fired simultaneously with ch1)
 //   Pin A0: CONTINUITY_PIN   (reserved; bypassed in firmware)
 //   Pin  2: BUZZER_PIN       (tone() supported on Teensy)
 //   Pin  3: LED_RED_PIN
@@ -26,7 +26,14 @@
 //   Pin 14: Serial3 TX → ESP32-CAM GPIO 15 (UART at 921600 baud)
 //   Pin 15: Serial3 RX ← ESP32-CAM GPIO 14
 //   Pin 16: BT_CONN_PIN      (HIGH when WiFi client connected; 10kΩ pull-down to GND)
-//   SD:     Built-in SDIO slot — no SPI wiring needed; SdFat SDIO mode
+//   Pin 18: MLX90614 SDA     (Wire / I2C0 SDA — default Teensy 4.1 Wire bus)
+//   Pin 19: MLX90614 SCL     (Wire / I2C0 SCL — default Teensy 4.1 Wire bus)
+//   AIN0: Load cell (+) input to ADS1262
+//   AIN2: Load cell (−) input to ADS1262
+//   AIN4: NTC thermistor divider output (3.3V → R_fixed → AIN4 → NTC → GND)
+//   AIN6: Strain gauge (+)
+//   AIN8: Strain gauge (−)
+//   SD:   Built-in SDIO slot — no SPI wiring needed; SdFat SDIO mode
 //
 // TO CHANGE A PIN: Edit the constexpr below, then rebuild.
 // ==============================================================================
@@ -51,8 +58,8 @@ constexpr uint8_t ADS_RESET_PIN   = 26;   // ADS1262 RESET (active LOW)
 constexpr uint8_t ADS_DRDY_PIN    = 24;   // ADS1262 DRDY interrupt line
 
 // ── Ignition & Continuity ──────────────────────────────────────────────────
-constexpr uint8_t MOSFET_GATE_PIN  = 18;  // Pyro channel 1 gate (HIGH = fire, default LOW = SAFE)
-constexpr uint8_t MOSFET_GATE_PIN_2 = 17; // Pyro channel 2 gate (same timing, fired simultaneously)
+constexpr uint8_t MOSFET_GATE_PIN  = 23;  // Pyro channel 1 gate (HIGH = fire, default LOW = SAFE)
+constexpr uint8_t MOSFET_GATE_PIN_2 = 22; // Pyro channel 2 gate (same timing, fired simultaneously)
 constexpr uint8_t CONTINUITY_PIN   = A0; // Analog pin — reserved; continuity bypassed in firmware
 
 // ── Status Indicators ──────────────────────────────────────────────────────
@@ -217,19 +224,30 @@ constexpr uint8_t SPS_CODE_COUNT = 4;
 // SdFat: SdFs sd; sd.begin(SdioConfig(FIFO_SDIO));
 
 // ── Channel indices ───────────────────────────────────────────────────────
-constexpr uint8_t CH_LOADCELL = 0;
-constexpr uint8_t CH_STRAIN   = 1;  // Full Wheatstone bridge (4-gauge) — hoop AIN4(+)/AIN5(−)
+constexpr uint8_t CH_LOADCELL   = 0;
+constexpr uint8_t CH_STRAIN     = 1;  // Full Wheatstone bridge (4-gauge) — AIN6(+)/AIN7(−)
+constexpr uint8_t CH_THERMISTOR = 2;  // NTC thermistor voltage divider — AIN4(+)/AINCOM(−)
 
 // ── Load cell channel ADC config ─────────────────────────────────────────
 constexpr uint8_t LOADCELL_MUXP = 0x00;  // AIN0 (+)
 constexpr uint8_t LOADCELL_MUXN = 0x02;  // AIN2 (−)
 
 // ── Strain gauge channel ADC config ──────────────────────────────────────
-// Wiring: hoop bridge → AIN4(+)/AIN5(−).
+// Wiring: hoop bridge → AIN6(+)/AIN8(−).
 // Both channels use ratiometric reference so V_ref = V_exc cancels in formula.
-constexpr uint8_t STRAIN_MUXP      = 0x04;   // AIN4
-constexpr uint8_t STRAIN_MUXN      = 0x05;   // AIN5
+constexpr uint8_t STRAIN_MUXP      = 0x06;   // AIN6 (+)
+constexpr uint8_t STRAIN_MUXN      = 0x08;   // AIN8 (−)
 constexpr uint8_t STRAIN_GAIN_CODE = GAIN_32; // Same gain as load cell
+
+// ── Thermistor channel ADC config ─────────────────────────────────────────
+// NTC voltage divider: 3.3V → R_fixed → AIN4 → NTC → AINCOM (GND)
+// Ratiometric reference (AVDD/AGND) so V_ratio = V_AIN4/V_supply = counts/2^31
+// R_therm = R_fixed * ratio / (1 - ratio), then Beta equation → °C.
+constexpr uint8_t THERM_MUXP      = 0x04;  // AIN4  — thermistor divider mid-point
+constexpr uint8_t THERM_MUXN      = 0x0A;  // AINCOM — analog common ground
+constexpr uint8_t THERM_GAIN_CODE = GAIN_1; // Unity gain (0-Vsupply range)
+// REFMUX = 0x24: RMUXP=AVDD (bits[5:3]=100), RMUXN=AGND (bits[2:0]=100)
+constexpr uint8_t THERM_REFMUX    = 0x24;
 
 // ── Per-channel reference ─────────────────────────────────────────────────
 constexpr uint8_t LOADCELL_REFMUX = 0x00;  // REFP0/REFN0 ratiometric (REFMUX=0x00 per datasheet)
@@ -272,16 +290,15 @@ constexpr int32_t STRAIN_CLIP_MIN   = 0;          // Pressure is non-negative
 constexpr int32_t STRAIN_CLIP_MAX   = INT32_MAX;
 
 // ── MLX90614 Non-contact IR Temperature Sensor ────────────────────────────
-// I2C via Wire1 using alternate back-pad pins on Teensy 4.1.
-// Wire (pins 18/19) conflicts with MOSFET gates; Wire1 default (24/25) conflicts
-// with ADS1262. Wire1 alternate (37=SCL, 38=SDA) uses back-of-board solderpads.
-constexpr uint8_t  MLX_SDA_PIN      = 38;  // Wire1 alt SDA (Teensy 4.1 back pad)
-constexpr uint8_t  MLX_SCL_PIN      = 37;  // Wire1 alt SCL (Teensy 4.1 back pad)
+// I2C via Wire (I2C0). Pins 18 (SDA) and 19 (SCL) are the default Teensy 4.1
+// Wire bus. MOSFETs have moved to pins 22/23, so Wire is now free.
+constexpr uint8_t  MLX_SDA_PIN      = 18;  // Wire SDA (Teensy 4.1 default)
+constexpr uint8_t  MLX_SCL_PIN      = 19;  // Wire SCL (Teensy 4.1 default)
 constexpr uint8_t  MLX90614_ADDR    = 0x5A;  // Default I2C address
 
-// ── NTC Thermistor (10kΩ NTC + 10kΩ pull-up to 3.3V) ────────────────────
-// Circuit: 3.3V → R_fixed(10kΩ) → [THERMISTOR_PIN] → NTC(10kΩ@25°C) → GND
-constexpr uint8_t  THERMISTOR_PIN   = 21;      // A7 — free analog pin, main header
+// ── NTC Thermistor (10kΩ NTC + 10kΩ divider to 3.3V, read by ADS1262 AIN4) ─
+// Circuit: 3.3V → R_fixed(10kΩ) → AIN4 → NTC(10kΩ@25°C) → GND (AINCOM)
+// Sampled by ADS1262 CH_THERMISTOR; converted to °C via Beta equation in sampler.cpp.
 constexpr float    THERM_R_FIXED    = 10000.0f; // Fixed resistor (Ω)
 constexpr float    THERM_R0         = 10000.0f; // Thermistor resistance at T0 (Ω)
 constexpr float    THERM_T0_K       = 298.15f;  // Reference temp (25°C in K)

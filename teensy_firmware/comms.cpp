@@ -127,7 +127,6 @@ bool BTComms::recvPacket(InPacket& out) {
 // ── Send path ──────────────────────────────────────────────────────────────
 
 void BTComms::sendPacket(uint8_t pktType, const uint8_t* payload, uint8_t payloadLen) {
-    if (!isConnected()) return;
 
     uint8_t seqH = (uint8_t)(_seqCounter >> 8);
     uint8_t seqL = (uint8_t)(_seqCounter & 0xFF);

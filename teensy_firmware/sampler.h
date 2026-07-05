@@ -1,6 +1,7 @@
 #pragma once
-// sampler.h — Dual-channel ADS1262 orchestration + filter pipeline.
-// Owns the ADS1262. tick() is called from loop() when drdy_ready is set.
+// sampler.h — Three-channel ADS1262 orchestration + filter pipeline.
+// Channels: CH_LOADCELL (0), CH_STRAIN (1), CH_THERMISTOR (2).
+// tick() is called from loop() when drdy_ready is set.
 
 #include <Arduino.h>
 #include "config.h"
@@ -30,10 +31,10 @@ public:
 
 private:
     ADS1262& _adc;
-    int32_t  _offset[2];
-    float    _iirState[2];
-    float    _medianBuf[2][MEDIAN_WINDOW];
-    uint8_t  _medianIdx[2];
+    int32_t  _offset[3];
+    float    _iirState[3];
+    float    _medianBuf[3][MEDIAN_WINDOW];
+    uint8_t  _medianIdx[3];
 
     void  _collectZeroSamples();
     float _medianFilter(uint8_t ch, float value);

@@ -3,14 +3,15 @@
 #include <math.h>
 
 // IIR alpha = 2π·fc / (2π·fc + fs_per_channel)
-// fs_per_channel ≈ 3600 SPS (7200 / 2 channels)
-static constexpr float IIR_ALPHA[2] = {
-    2.0f * 3.14159265f * LOADCELL_LPF_HZ / (2.0f * 3.14159265f * LOADCELL_LPF_HZ + 3600.0f),
-    2.0f * 3.14159265f * STRAIN_LPF_HZ   / (2.0f * 3.14159265f * STRAIN_LPF_HZ   + 3600.0f),
+// fs_per_channel ≈ 2400 SPS (7200 / 3 channels)
+static constexpr float IIR_ALPHA[3] = {
+    2.0f * 3.14159265f * LOADCELL_LPF_HZ / (2.0f * 3.14159265f * LOADCELL_LPF_HZ + 2400.0f),
+    2.0f * 3.14159265f * STRAIN_LPF_HZ   / (2.0f * 3.14159265f * STRAIN_LPF_HZ   + 2400.0f),
+    0.0f,  // CH_THERMISTOR: no IIR — temperature computed directly in tick()
 };
 
 Sampler::Sampler(ADS1262& adc) : _adc(adc) {
-    for (int ch = 0; ch < 2; ch++) {
+    for (int ch = 0; ch < 3; ch++) {
         _offset[ch]    = 0;
         _iirState[ch]  = 0.0f;
         _medianIdx[ch] = 0;
@@ -19,6 +20,8 @@ Sampler::Sampler(ADS1262& adc) : _adc(adc) {
 }
 
 void Sampler::begin() {
+    _adc.begin();  // init SPI bus, pin directions, hardware reset, register config
+
     Serial.print("[ADC] verifyId... ");
     if (!_adc.verifyId()) {
         Serial.println("FAIL — red blink (check SPI wiring)");
@@ -45,10 +48,11 @@ void Sampler::begin() {
 
     _adc.setChannel(CH_LOADCELL);
     _adc.setDataRate(2);
-    Serial.println("[ADC] ready at 7200 SPS");
+    Serial.println("[ADC] ready at 7200 SPS, 3 channels (~2400 SPS each)");
 }
 
 void Sampler::_collectZeroSamples() {
+    // Only zero-calibrate force/pressure channels; thermistor is ratiometric
     for (uint8_t ch = 0; ch < 2; ch++) {
         _adc.setChannel(ch);
         _adc.setDataRate(0);  // 400 SPS
@@ -71,8 +75,10 @@ SampleRecord Sampler::tick() {
     AdcSample s = _adc.readData();
     uint8_t ch  = _adc.currentChannel();
 
-    // Switch MUX immediately for maximum settling time
-    _adc.setChannel(ch == CH_LOADCELL ? CH_STRAIN : CH_LOADCELL);
+    // Advance MUX to next channel: LOADCELL → STRAIN → THERMISTOR → LOADCELL
+    if      (ch == CH_LOADCELL)   _adc.setChannel(CH_STRAIN);
+    else if (ch == CH_STRAIN)     _adc.setChannel(CH_THERMISTOR);
+    else                          _adc.setChannel(CH_LOADCELL);
 
     SampleRecord rec;
     rec.channel      = ch;
@@ -83,6 +89,21 @@ SampleRecord Sampler::tick() {
 
     if (s.error) {
         rec.filtered  = 0.0f;
+        rec.clip_flag = false;
+        return rec;
+    }
+
+    // CH_THERMISTOR: ratiometric counts → °C via Beta equation; no offset or filter
+    if (ch == CH_THERMISTOR) {
+        float fraction = (float)s.raw / 2147483648.0f;
+        if (fraction > 0.001f && fraction < 0.999f) {
+            // Divider: V_AIN4/V_supply = R_therm/(R_fixed+R_therm)  →  R_therm = R_fixed*f/(1-f)
+            float r     = THERM_R_FIXED * fraction / (1.0f - fraction);
+            float inv_T = (1.0f / THERM_T0_K) + (1.0f / THERM_BETA) * logf(r / THERM_R0);
+            rec.filtered = (1.0f / inv_T) - 273.15f;
+        } else {
+            rec.filtered = NAN;  // Open or short circuit
+        }
         rec.clip_flag = false;
         return rec;
     }

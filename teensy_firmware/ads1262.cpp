@@ -89,7 +89,11 @@ void ADS1262::stopContinuous() {
 }
 
 bool ADS1262::verifyId() {
-    return (_readReg(REG_ID) == 0x21);
+    uint8_t id = _readReg(REG_ID);
+    Serial.print("(got 0x"); Serial.print(id, HEX); Serial.print(") ");
+    // Datasheet Table 9-35: DEV_ID[2:0] = 000 for ADS1262 (bits [7:5])
+    // REV_ID[4:0] can change between silicon revisions without notice
+    return (id & 0xE0) == 0x00;
 }
 
 void ADS1262::sfocal() {
@@ -139,10 +143,14 @@ void ADS1262::setChannel(uint8_t ch) {
         _writeReg(REG_INPMUX, (uint8_t)((LOADCELL_MUXP << 4) | LOADCELL_MUXN));
         _writeReg(REG_MODE2, (uint8_t)((DR_7200 << 4) | GAIN_32));
         _writeReg(REG_REFMUX, LOADCELL_REFMUX);
-    } else {
+    } else if (ch == CH_STRAIN) {
         _writeReg(REG_INPMUX, (uint8_t)((STRAIN_MUXP << 4) | STRAIN_MUXN));
         _writeReg(REG_MODE2, (uint8_t)((DR_7200 << 4) | STRAIN_GAIN_CODE));
         _writeReg(REG_REFMUX, STRAIN_REFMUX);
+    } else {  // CH_THERMISTOR
+        _writeReg(REG_INPMUX, (uint8_t)((THERM_MUXP << 4) | THERM_MUXN));
+        _writeReg(REG_MODE2, (uint8_t)((DR_7200 << 4) | THERM_GAIN_CODE));
+        _writeReg(REG_REFMUX, THERM_REFMUX);
     }
     _currentChannel = ch;
 }
@@ -154,7 +162,10 @@ void ADS1262::enableDrdyIrq(void (*isr)()) {
 void ADS1262::setDataRate(uint8_t spsCode) {
     if (spsCode >= SPS_CODE_COUNT) return;
     uint8_t drCode = SPS_CODE_MAP[spsCode].drCode;
-    uint8_t gain   = (_currentChannel == CH_LOADCELL) ? GAIN_32 : STRAIN_GAIN_CODE;
+    uint8_t gain;
+    if      (_currentChannel == CH_LOADCELL)   gain = GAIN_32;
+    else if (_currentChannel == CH_STRAIN)     gain = STRAIN_GAIN_CODE;
+    else                                        gain = THERM_GAIN_CODE;
     _writeReg(REG_MODE2, (uint8_t)((drCode << 4) | gain));
 }
 

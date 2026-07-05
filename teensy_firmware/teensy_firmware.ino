@@ -137,14 +137,19 @@ void loop() {
 
     SampleRecord rec;
     while (popSample(rec)) {
-        uint8_t payload[15];
-        memcpy(payload + 0, &rec.timestamp_us, 4);
-        memcpy(payload + 4, &rec.raw,          4);
-        memcpy(payload + 8, &rec.filtered,     4);
-        payload[12] = sm->state;
-        payload[13] = rec.channel;
-        payload[14] = rec.status;
-        bt.sendPacket(PKT_DATA, payload, 15);
+        if (rec.channel == CH_THERMISTOR) {
+            // Temperature (°C) already in rec.filtered — feed into thermal snapshot
+            thermals.updateThermistor(rec.filtered);
+        } else {
+            uint8_t payload[15];
+            memcpy(payload + 0, &rec.timestamp_us, 4);
+            memcpy(payload + 4, &rec.raw,          4);
+            memcpy(payload + 8, &rec.filtered,     4);
+            payload[12] = sm->state;
+            payload[13] = rec.channel;
+            payload[14] = rec.status;
+            bt.sendPacket(PKT_DATA, payload, 15);
+        }
         logger.logSample(rec);
     }
 
