@@ -27,7 +27,7 @@ static const char*    AP_SSID             = "TestStand";
 static const char*    AP_PASS             = "Arrow@2026";
 static const uint16_t TCP_PORT            = 8888;
 static const int      WIFI_CONN_OUT_PIN   = 13;
-static const uint32_t ACTIVITY_TIMEOUT_MS = 3000;
+static const uint32_t ACTIVITY_TIMEOUT_MS = 10000;
 
 // ── Peripherals ────────────────────────────────────────────────────────────
 HardwareSerial TeensySerial(1);  // UART1 remapped: RX=GPIO14, TX=GPIO15

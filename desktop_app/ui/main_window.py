@@ -27,6 +27,7 @@ from core.config_shared import (
     CMD_ARM,
     CMD_FIRE,
     CMD_DISARM,
+    CMD_GET_CALIB,
     STATE_IDLE,
     STATE_ARMED,
     STATE_FIRING,
@@ -461,6 +462,10 @@ class MainWindow(QMainWindow):
         self._connected = connected
         if connected:
             self.connect_panel.set_connected(self.connect_panel._pending_address)
+            # Request calibration immediately — generates initial TCP activity so the
+            # ESP32 activity-timeout doesn't fire before the Teensy starts sending data
+            if self.comms_thread:
+                self.comms_thread.send_command(CMD_GET_CALIB, b'')
         else:
             self.connect_panel.set_disconnected()
         self.arm_panel.update_status(
