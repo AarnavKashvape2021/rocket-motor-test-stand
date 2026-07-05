@@ -1,7 +1,5 @@
 #pragma once
-// config.h — All constants for Teensy 4.1 + ESP32-CAM target.
-// Mirrors pico_firmware_arduino/config.h for all protocol/safety/ADC constants.
-// Only the pin block and comms constants differ.
+// config.h — All constants for Teensy 4.1 standalone target.
 //
 // ==============================================================================
 // ALL PIN ASSIGNMENTS IN ONE PLACE
@@ -23,9 +21,7 @@
 //   Pin  3: LED_RED_PIN
 //   Pin  4: LED_GREEN_PIN
 //   Pin  5: LED_BLUE_PIN
-//   Pin 14: Serial3 TX → ESP32-CAM GPIO 14 (UART2 RX, 921600 baud)
-//   Pin 15: Serial3 RX ← ESP32-CAM GPIO 15 (UART2 TX)
-//   Pin 16: BT_CONN_PIN      (HIGH when BT client connected; 10kΩ pull-down to GND)
+//   Pin  7: BUTTON_PIN       (fire trigger; INPUT_PULLUP, active LOW — button to GND)
 //   Pin 18: MLX90614 SDA     (Wire / I2C0 SDA — default Teensy 4.1 Wire bus)
 //   Pin 19: MLX90614 SCL     (Wire / I2C0 SCL — default Teensy 4.1 Wire bus)
 //   AIN0: Load cell (+) input to ADS1262
@@ -63,19 +59,15 @@ constexpr uint8_t MOSFET_GATE_PIN_2 = 22; // Pyro channel 2 gate (same timing, f
 constexpr uint8_t CONTINUITY_PIN   = A0; // Analog pin — reserved; continuity bypassed in firmware
 
 // ── Status Indicators ──────────────────────────────────────────────────────
-constexpr uint8_t LED_RED_PIN     = 3;   // ARM status LED
-constexpr uint8_t LED_GREEN_PIN   = 4;   // SAFE status LED
-constexpr uint8_t LED_BLUE_PIN    = 5;   // WiFi connected LED
+constexpr uint8_t LED_RED_PIN     = 3;   // Countdown / warning LED
+constexpr uint8_t LED_GREEN_PIN   = 4;   // SAFE/IDLE status LED
+constexpr uint8_t LED_BLUE_PIN    = 5;   // Unused in standalone mode
 constexpr uint8_t BUZZER_PIN      = 2;   // Passive piezo buzzer
 
-// ── UART to ESP32-CAM BT bridge (Serial3: TX=pin14, RX=pin15) ────────────
-// No pin constants needed — Serial3 is hardwired to Teensy pins 14/15.
-constexpr uint32_t UART_ESP32_BAUD = 921600;  // Must match esp32_wifi_bridge firmware
-
-// ── BT connection status from ESP32-CAM ───────────────────────────────────
-// HIGH = desktop BT client connected; LOW = disconnected.
-// Add 10kΩ pull-down to GND so pin reads LOW if ESP32-CAM is unpowered.
-constexpr uint8_t BT_CONN_PIN     = 16;
+// ── Fire trigger button ────────────────────────────────────────────────────
+// Wired INPUT_PULLUP, active LOW (connect button between pin 7 and GND).
+// Press once to start countdown; press again to cancel (during countdown or warning).
+constexpr uint8_t BUTTON_PIN      = 7;
 
 // ── ADS1262 Configuration ──────────────────────────────────────────────────
 constexpr uint32_t ADS_SPI_BAUDRATE  = 2000000;  // 2 MHz
@@ -87,13 +79,15 @@ constexpr uint16_t ADS_DATA_RATE_SPS = 7200;      // Default operational data ra
 constexpr uint16_t LOADCELL_CAPACITY_KG    = 300;
 constexpr float    LOADCELL_SENSITIVITY_MV = 2.000f;  // mV/V output at full scale
 constexpr float    LOADCELL_EXCITATION_V   = 5.0f;    // Excitation voltage
-constexpr float    LOADCELL_FULLSCALE_MV   = LOADCELL_SENSITIVITY_MV * LOADCELL_EXCITATION_V; // 6.6 mV
+constexpr float    LOADCELL_FULLSCALE_MV   = LOADCELL_SENSITIVITY_MV * LOADCELL_EXCITATION_V;
 
 // ── Safety Defaults ────────────────────────────────────────────────────────
-constexpr uint16_t DEFAULT_ARM_WINDOW_S    = 30;    // Auto-disarm after 30s
 constexpr uint16_t DEFAULT_FIRE_PULSE_MS   = 2000;  // MOSFET on-time in ms
 constexpr uint8_t  WATCHDOG_TIMEOUT_S      = 8;     // Hardware WDT timeout
-constexpr uint8_t  BT_DROPOUT_DISARM_S     = 5;     // Soft watchdog: disarm if BT silent 3s
+
+// ── Countdown Sequence ─────────────────────────────────────────────────────
+constexpr uint32_t COUNTDOWN_DURATION_S = 20;  // Total countdown length (seconds)
+constexpr uint32_t WARNING_DURATION_S   = 5;   // Final warning phase (solid red + buzzer)
 
 // ── Continuity ADC Thresholds (12-bit, 3.3V ref) ──────────────────────────
 // Call analogReadResolution(12) in setup() so these apply directly.
@@ -102,26 +96,28 @@ constexpr uint16_t CONTINUITY_GOOD_MIN  = 124;   // 124–620 = GOOD continuity
 constexpr uint16_t CONTINUITY_GOOD_MAX  = 620;
 constexpr uint16_t CONTINUITY_SHORT_MAX = 62;    // < this = SHORT circuit
 
-// ── WiFi / Comms ───────────────────────────────────────────────────────────
-// WIFI_SSID and WIFI_TCP_PORT are set in esp32_wifi_bridge/esp32_wifi_bridge.ino.
-// Defined here for documentation / cross-reference only.
-constexpr char     WIFI_AP_SSID[]      = "ARROW-TestStand";
-constexpr uint16_t WIFI_TCP_PORT       = 8888;
+// ── Wireless Comms (reference only — comms.h/esp32_bt_bridge kept for future use) ─
+// Protocol constants preserved here so comms.h can be reactivated without changes.
 constexpr uint8_t  PACKET_START_BYTE   = 0xAA;
 constexpr uint16_t QUEUE_DEPTH         = 512;
+constexpr char     WIFI_AP_SSID[]      = "ARROW-TestStand";
+constexpr uint16_t WIFI_TCP_PORT       = 8888;
+constexpr uint32_t UART_ESP32_BAUD     = 921600;  // Serial3 to ESP32-CAM (not active)
+constexpr uint8_t  BT_CONN_PIN         = 16;      // ESP32-CAM connection signal (not active)
 
-// ── Packet Types ───────────────────────────────────────────────────────────
-constexpr uint8_t PKT_DATA        = 0x01;  // Teensy → PC: timestamped ADC sample
-constexpr uint8_t PKT_STATUS      = 0x02;  // Teensy → PC: heartbeat (every 500ms)
-constexpr uint8_t CMD_TARE        = 0x10;  // PC → Teensy: zero the load cell
-constexpr uint8_t CMD_ARM         = 0x11;  // PC → Teensy: enter armed state
-constexpr uint8_t CMD_FIRE        = 0x12;  // PC → Teensy: fire igniter
-constexpr uint8_t CMD_DISARM      = 0x13;  // PC → Teensy: return to idle
-constexpr uint8_t CMD_SET_RATE    = 0x14;  // PC → Teensy: change SPS
-constexpr uint8_t CMD_SET_CALIB   = 0x15;  // PC → Teensy: upload offset + scale
-constexpr uint8_t CMD_GET_CALIB   = 0x16;  // PC → Teensy: request stored calibration
-constexpr uint8_t PKT_CALIB_RESP  = 0x17;  // Teensy → PC: calibration values response
-constexpr uint8_t PKT_ACK         = 0xFF;  // Both directions: acknowledge a command
+// ── Packet Types (protocol reference) ─────────────────────────────────────
+constexpr uint8_t PKT_DATA        = 0x01;
+constexpr uint8_t PKT_STATUS      = 0x02;
+constexpr uint8_t PKT_THERMAL     = 0x03;
+constexpr uint8_t CMD_TARE        = 0x10;
+constexpr uint8_t CMD_ARM         = 0x11;
+constexpr uint8_t CMD_FIRE        = 0x12;
+constexpr uint8_t CMD_DISARM      = 0x13;
+constexpr uint8_t CMD_SET_RATE    = 0x14;
+constexpr uint8_t CMD_SET_CALIB   = 0x15;
+constexpr uint8_t CMD_GET_CALIB   = 0x16;
+constexpr uint8_t PKT_CALIB_RESP  = 0x17;
+constexpr uint8_t PKT_ACK         = 0xFF;
 
 // ── ACK result codes ───────────────────────────────────────────────────────
 constexpr uint8_t ACK_OK       = 0;
@@ -129,11 +125,10 @@ constexpr uint8_t ACK_REJECTED = 1;
 constexpr uint8_t ACK_ERROR    = 2;
 
 // ── State byte values ──────────────────────────────────────────────────────
-constexpr uint8_t STATE_IDLE     = 0x00;
-constexpr uint8_t STATE_ARMED    = 0x01;
-constexpr uint8_t STATE_FIRING   = 0x02;
-constexpr uint8_t STATE_COOLDOWN = 0x03;
-constexpr uint8_t STATE_FAULT    = 0xFF;
+constexpr uint8_t STATE_IDLE      = 0x00;  // Waiting for button press; green LED solid
+constexpr uint8_t STATE_COUNTDOWN = 0x01;  // 20 s countdown (first 15 s); red LED 2 Hz blink
+constexpr uint8_t STATE_WARNING   = 0x02;  // Final 5 s; red LED solid, buzzer continuous
+constexpr uint8_t STATE_FIRING    = 0x03;  // MOSFET active; all LEDs off, buzzer off
 
 // ── Continuity byte values ─────────────────────────────────────────────────
 constexpr uint8_t CONT_UNKNOWN = 0x00;
@@ -198,16 +193,12 @@ constexpr uint8_t GAIN_2  = 0x01;
 constexpr uint8_t GAIN_4  = 0x02;
 constexpr uint8_t GAIN_8  = 0x03;
 constexpr uint8_t GAIN_16 = 0x04;
-constexpr uint8_t GAIN_32 = 0x05;  // Use — load cell FS = 6.6 mV, range ±78 mV at gain 32
+constexpr uint8_t GAIN_32 = 0x05;
 
 // ── ADS1262 INTERFACE register values ─────────────────────────────────────
-// Bits [2:1] = CRC mode:  00=disabled, 01=CHK(1 byte sum), 10=CRC-16 (2 bytes)
-// Bit [3]    = STATUS byte enable
-// INTERFACE_CRC_ENABLED = 0x04 → bits[2:1]=10 → CRC-16 enabled, no STATUS byte
-// RDATA1 response with this setting: DATA(4 bytes, big-endian) + CRC_H + CRC_L = 6 bytes
 constexpr uint8_t INTERFACE_CRC_DISABLED    = 0x00;
 constexpr uint8_t INTERFACE_CRC_ENABLED     = 0x04;
-constexpr uint8_t INTERFACE_STATUS_AND_CRC  = 0x0C;  // STATUS(bit3) + CRC-16(bits[2:1])
+constexpr uint8_t INTERFACE_STATUS_AND_CRC  = 0x0C;
 
 // ── SPS Code Map ───────────────────────────────────────────────────────────
 struct SpsEntry { uint8_t drCode; uint16_t sps; };
@@ -233,41 +224,30 @@ constexpr uint8_t LOADCELL_MUXP = 0x00;  // AIN0 (+)
 constexpr uint8_t LOADCELL_MUXN = 0x02;  // AIN2 (−)
 
 // ── Strain gauge channel ADC config ──────────────────────────────────────
-// Wiring: hoop bridge → AIN6(+)/AIN8(−).
-// Both channels use ratiometric reference so V_ref = V_exc cancels in formula.
 constexpr uint8_t STRAIN_MUXP      = 0x06;   // AIN6 (+)
 constexpr uint8_t STRAIN_MUXN      = 0x08;   // AIN8 (−)
-constexpr uint8_t STRAIN_GAIN_CODE = GAIN_32; // Same gain as load cell
+constexpr uint8_t STRAIN_GAIN_CODE = GAIN_32;
 
 // ── Thermistor channel ADC config ─────────────────────────────────────────
-// NTC voltage divider: 3.3V → R_fixed → AIN4 → NTC → AINCOM (GND)
-// Ratiometric reference (AVDD/AGND) so V_ratio = V_AIN4/V_supply = counts/2^31
-// R_therm = R_fixed * ratio / (1 - ratio), then Beta equation → °C.
 constexpr uint8_t THERM_MUXP      = 0x04;  // AIN4  — thermistor divider mid-point
 constexpr uint8_t THERM_MUXN      = 0x0A;  // AINCOM — analog common ground
-constexpr uint8_t THERM_GAIN_CODE = GAIN_1; // Unity gain (0-Vsupply range)
-// REFMUX = 0x24: RMUXP=AVDD (bits[5:3]=100), RMUXN=AGND (bits[2:0]=100)
-constexpr uint8_t THERM_REFMUX    = 0x24;
+constexpr uint8_t THERM_GAIN_CODE = GAIN_1;
+constexpr uint8_t THERM_REFMUX    = 0x24;  // AVDD/AGND ratiometric
 
 // ── Per-channel reference ─────────────────────────────────────────────────
-constexpr uint8_t LOADCELL_REFMUX = 0x00;  // REFP0/REFN0 ratiometric (REFMUX=0x00 per datasheet)
-constexpr uint8_t STRAIN_REFMUX   = 0x00;  // REFP0/REFN0 ratiometric — V_ref = V_exc cancels
+constexpr uint8_t LOADCELL_REFMUX = 0x00;
+constexpr uint8_t STRAIN_REFMUX   = 0x00;
 
 // ── Strain gauge physical constants ──────────────────────────────────────
-// Adjust GF and material constants to match your gauge spec sheet.
-constexpr float STRAIN_GAUGE_FACTOR = 2.0f;   // Gauge Factor of 120Ω foil gauges
-constexpr float STRAIN_POISSON_NU   = 0.33f;  // Poisson's ratio (Aluminum)
-constexpr float STRAIN_E_MODULUS_PA = 69e9f;  // Young's modulus in Pa (Aluminum)
+constexpr float STRAIN_GAUGE_FACTOR = 2.0f;
+constexpr float STRAIN_POISSON_NU   = 0.33f;
+constexpr float STRAIN_E_MODULUS_PA = 69e9f;
 
-// ── Vessel geometry (measure at the gauge bonding location) ───────────────
-constexpr float VESSEL_INNER_RADIUS_M   = 0.0315f;  // 31.5 mm inner radius
-constexpr float VESSEL_WALL_THICKNESS_M = 0.002f;   // 2 mm wall thickness
+// ── Vessel geometry ───────────────────────────────────────────────────────
+constexpr float VESSEL_INNER_RADIUS_M   = 0.0315f;
+constexpr float VESSEL_WALL_THICKNESS_M = 0.002f;
 
-// ── Precomputed scale: offset-corrected ADC counts → chamber pressure (Pa) ─
-// Full Wheatstone bridge (2 hoop + 2 Poisson): V_out/V_exc = GF·ε·(1+ν)/2
-// Ratiometric ADC: V_out/V_exc = counts/(2^31·GAIN)
-// Thin-walled cylinder: P = ε·E·t / (r·(1-ν/2))
-// Combined: P = counts · STRAIN_COUNTS_TO_PA
+// ── Precomputed ADC counts → chamber pressure (Pa) ────────────────────────
 constexpr float GAIN_32_F = 32.0f;
 constexpr float STRAIN_COUNTS_TO_PA =
     (2.0f * STRAIN_E_MODULUS_PA * VESSEL_WALL_THICKNESS_M) /
@@ -286,29 +266,22 @@ constexpr uint16_t ZERO_SAMPLE_COUNT  = 200;
 // ── Physical clip range (raw ADC counts post-offset) ──────────────────────
 constexpr int32_t LOADCELL_CLIP_MIN = INT32_MIN;
 constexpr int32_t LOADCELL_CLIP_MAX = INT32_MAX;
-constexpr int32_t STRAIN_CLIP_MIN   = 0;          // Pressure is non-negative
+constexpr int32_t STRAIN_CLIP_MIN   = 0;
 constexpr int32_t STRAIN_CLIP_MAX   = INT32_MAX;
 
 // ── MLX90614 Non-contact IR Temperature Sensor ────────────────────────────
-// I2C via Wire (I2C0). Pins 18 (SDA) and 19 (SCL) are the default Teensy 4.1
-// Wire bus. MOSFETs have moved to pins 22/23, so Wire is now free.
-constexpr uint8_t  MLX_SDA_PIN      = 18;  // Wire SDA (Teensy 4.1 default)
-constexpr uint8_t  MLX_SCL_PIN      = 19;  // Wire SCL (Teensy 4.1 default)
-constexpr uint8_t  MLX90614_ADDR    = 0x5A;  // Default I2C address
+constexpr uint8_t  MLX_SDA_PIN      = 18;
+constexpr uint8_t  MLX_SCL_PIN      = 19;
+constexpr uint8_t  MLX90614_ADDR    = 0x5A;
 
-// ── NTC Thermistor (10kΩ NTC + 10kΩ divider to 3.3V, read by ADS1262 AIN4) ─
-// Circuit: 3.3V → R_fixed(10kΩ) → AIN4 → NTC(10kΩ@25°C) → GND (AINCOM)
-// Sampled by ADS1262 CH_THERMISTOR; converted to °C via Beta equation in sampler.cpp.
-constexpr float    THERM_R_FIXED    = 10000.0f; // Fixed resistor (Ω)
-constexpr float    THERM_R0         = 10000.0f; // Thermistor resistance at T0 (Ω)
-constexpr float    THERM_T0_K       = 298.15f;  // Reference temp (25°C in K)
-constexpr float    THERM_BETA       = 3950.0f;  // Beta coefficient — verify against your datasheet
+// ── NTC Thermistor ─────────────────────────────────────────────────────────
+constexpr float    THERM_R_FIXED    = 10000.0f;
+constexpr float    THERM_R0         = 10000.0f;
+constexpr float    THERM_T0_K       = 298.15f;
+constexpr float    THERM_BETA       = 3950.0f;
 
 // ── Thermal sensor polling ─────────────────────────────────────────────────
-constexpr uint16_t THERMAL_INTERVAL_MS = 250;  // Read temps at 4 Hz
-
-// ── PKT_THERMAL ───────────────────────────────────────────────────────────
-constexpr uint8_t PKT_THERMAL = 0x03;  // Teensy → PC: [obj_c:f32][amb_c:f32][therm_c:f32]
+constexpr uint16_t THERMAL_INTERVAL_MS = 250;  // 4 Hz
 
 // ── Desktop App constants (for reference) ─────────────────────────────────
-constexpr float BURN_THRESHOLD_PCT = 0.02f;  // 2% of peak
+constexpr float BURN_THRESHOLD_PCT = 0.02f;

@@ -1,20 +1,19 @@
-// teensy_firmware.ino — ARROW Motor Test Stand firmware for Teensy 4.1.
+// teensy_firmware.ino — ARROW Motor Test Stand firmware for Teensy 4.1 (standalone mode).
 // Target: Teensy 4.1 (iMXRT1062, 600 MHz Cortex-M7), Teensyduino >= 1.57
 //
-// Single-core ISR-driven architecture:
-//   ISR: ADS1262 DRDY falling edge sets drdy_ready flag (< 1 µs)
-//   loop(): checks flag, calls sampler.tick() (~50 µs SPI read), queues sample,
-//           drains queue to send PKT_DATA over Serial3 → ESP32-CAM WiFi bridge,
-//           runs state machine, logs to QSPI flash, feeds watchdog.
+// Standalone button-triggered ignition sequence (no wireless comms):
+//   Press BUTTON_PIN (pin 7) → 20 s countdown begins (red LED 2 Hz blink)
+//   Last 5 s → red LED solid + buzzer continuous
+//   At t=0 → MOSFET fires for DEFAULT_FIRE_PULSE_MS (2000 ms), then returns to idle
+//   Press again during countdown or warning → cancel and return to idle
 //
-// WiFi comms: Serial3 (pins 14/15) at 921600 baud to ESP32-CAM.
-// ESP32-CAM bridges packets transparently to desktop via WiFi TCP (port 8888).
-// BT_CONN_PIN (pin 16) driven by ESP32-CAM: HIGH=TCP client connected, LOW=disconnected.
+// ADC: ADS1262 DRDY falling edge ISR sets drdy_ready flag.
+//   loop(): checks flag, calls sampler.tick(), queues sample, drains queue to SD logger,
+//           runs state machine, feeds watchdog.
 //
 // Debug: connect USB to Teensy; open serial monitor at any baud rate.
 //   [ARROW] = Teensy log lines
 //   [ADC]   = ADS1262 init log lines (from sampler.cpp)
-//   [ESP]   = ESP32 debug lines forwarded over UART
 
 #include <Arduino.h>
 
@@ -26,8 +25,6 @@
 #include "ignition.h"
 #include "leds.h"
 #include "watchdog.h"
-#include "comms.h"
-#include "calibration.h"
 #include "state_machine.h"
 #include "sensors.h"
 
@@ -67,7 +64,6 @@ static Sampler       sampler(adc);
 SDLogger             logger;
 static Ignition      ignition;
 static LEDs          leds;
-static BTComms       bt;
 static StateMachine* sm = nullptr;
 static ThermalSensors thermals;
 
@@ -75,7 +71,6 @@ void setup() {
     ignition.begin();  // Drive MOSFET gate LOW immediately — must be first
 
     Serial.begin(115200);
-    // USB Serial on Teensy is always full-speed regardless of baud; give it a moment
     delay(200);
     Serial.println("\n[ARROW] ===== firmware start =====");
 
@@ -88,11 +83,11 @@ void setup() {
 
     analogReadResolution(12);
 
-    Serial.println("[ARROW] comms begin (Serial3 @ 921600)");
-    bt.begin();
+    pinMode(BUTTON_PIN, INPUT_PULLUP);
+    Serial.println("[ARROW] button input configured (pin 7, INPUT_PULLUP)");
 
     Serial.println("[ARROW] state machine init");
-    sm = new StateMachine(bt, ignition, leds);
+    sm = new StateMachine(ignition, leds);
 
     Serial.print("[ARROW] SD logger begin... ");
     if (!logger.begin()) {
@@ -103,10 +98,10 @@ void setup() {
     }
 
     Serial.println("[ARROW] thermal sensors begin...");
-    thermals.begin();  // prints [THERM] lines; non-fatal on MLX absence
+    thermals.begin();
 
     Serial.println("[ARROW] sampler begin...");
-    sampler.begin();  // prints [ADC] lines itself
+    sampler.begin();
 
     Serial.println("[ARROW] enabling DRDY IRQ");
     adc.enableDrdyIrq(drdy_isr);
@@ -115,13 +110,10 @@ void setup() {
     initWatchdog();
 
     Serial.println("[ARROW] entering loop()");
+    Serial.println("[ARROW] press button on pin 7 to start ignition countdown");
 }
 
 void loop() {
-    // Forward any ESP32 debug lines regardless of connection state
-    bt.tick();
-
-    static uint32_t lastStatusMs  = 0;
     static uint8_t  prevState     = STATE_IDLE;
     static uint32_t lastDebugMs   = 0;
     static uint32_t drdyCount     = 0;
@@ -138,36 +130,16 @@ void loop() {
     SampleRecord rec;
     while (popSample(rec)) {
         if (rec.channel == CH_THERMISTOR) {
-            // Temperature (°C) already in rec.filtered — feed into thermal snapshot
             thermals.updateThermistor(rec.filtered);
-        } else {
-            uint8_t payload[15];
-            memcpy(payload + 0, &rec.timestamp_us, 4);
-            memcpy(payload + 4, &rec.raw,          4);
-            memcpy(payload + 8, &rec.filtered,     4);
-            payload[12] = sm->state;
-            payload[13] = rec.channel;
-            payload[14] = rec.status;
-            bt.sendPacket(PKT_DATA, payload, 15);
         }
         logger.logSample(rec);
     }
 
     uint32_t now = millis();
 
-    if (now - lastStatusMs >= 500) {
-        sm->sendStatus();
-        lastStatusMs = now;
-    }
-
-    // Read thermal sensors at 4 Hz and send PKT_THERMAL
+    // Read thermal sensors at 4 Hz (MLX90614 via I2C)
     if (now - lastThermalMs >= THERMAL_INTERVAL_MS) {
-        ThermalRecord t = thermals.read();
-        uint8_t tpayload[12];
-        memcpy(tpayload + 0, &t.mlx_object_c,  4);
-        memcpy(tpayload + 4, &t.mlx_ambient_c, 4);
-        memcpy(tpayload + 8, &t.thermistor_c,  4);
-        bt.sendPacket(PKT_THERMAL, tpayload, 12);
+        thermals.read();
         lastThermalMs = now;
     }
 
@@ -192,11 +164,9 @@ void loop() {
         Serial.print("[ARROW] alive — state=");
         Serial.print(sm->state);
         Serial.print("  drdy/5s=");
-        Serial.print(drdyCount);
-        Serial.print("  connected=");
-        Serial.println(bt.isConnected() ? "yes" : "no");
-        drdyCount    = 0;
-        lastDebugMs  = now;
+        Serial.println(drdyCount);
+        drdyCount   = 0;
+        lastDebugMs = now;
     }
 
     feedWatchdog();
