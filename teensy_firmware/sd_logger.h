@@ -11,9 +11,9 @@
 #include "config.h"
 #include "sampler.h"
 
-// Burst buffer depth: 15000 samples covers 2.08 s at 7200 SPS (load cell only).
+// Burst buffer depth: 10800 samples covers 1.5 s at 7200 SPS (load cell only).
 // Stored in OCRAM via DMAMEM — does not consume DTCM budget.
-static constexpr uint16_t BURST_DEPTH = 15000;
+static constexpr uint16_t BURST_DEPTH = 10800;
 
 class SDLogger {
 public:

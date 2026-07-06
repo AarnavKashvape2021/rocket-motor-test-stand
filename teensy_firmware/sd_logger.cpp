@@ -1,7 +1,12 @@
 #include "sd_logger.h"
 #include "flash_store.h"
 
-// Burst capture buffer lives in OCRAM (DMAMEM) — 300 KB, separate from DTCM budget.
+// DMAMEM places the buffer in OCRAM (separate 512 KB bank) on Teensy 4.x.
+// Falls back to DTCM if Teensyduino hasn't defined it (e.g. wrong board selected).
+#ifndef DMAMEM
+#define DMAMEM
+#endif
+
 DMAMEM static SampleRecord s_burstBuf[BURST_DEPTH];
 
 SDLogger::SDLogger() : _ready(false), _burst(false), _bufCount(0), _burstCount(0) {}
