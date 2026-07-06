@@ -23,9 +23,10 @@ private:
     LEDs&      _leds;
 
     uint32_t   _countdownStartMs;   // millis() when countdown began
-    bool       _lastButtonReading;  // raw digitalRead result (for debounce edge detection)
-    uint32_t   _debounceEndMs;      // suppress further state changes until this time
-    bool       _buttonState;        // current debounced button level
+    bool       _rawPrev;            // last raw reading (true = pressed / LOW)
+    bool       _buttonPressed;      // debounced state (true = currently pressed)
+    uint32_t   _debounceEndMs;      // raw must be stable until this time
+    uint32_t   _lockoutEndMs;       // earliest time next press is accepted
 
     void _forceSafe();  // Emergency path: gate LOW, logger closed
 };
