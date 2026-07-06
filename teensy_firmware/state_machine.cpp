@@ -9,6 +9,8 @@ StateMachine::StateMachine(Ignition& ignition, LEDs& leds)
     : state(STATE_IDLE),
       _ignition(ignition), _leds(leds),
       _countdownStartMs(0),
+      _fireCaptureStartMs(0),
+      _postburnStartMs(0),
       _rawPrev(digitalRead(BUTTON_PIN) == LOW),
       _buttonPressed(digitalRead(BUTTON_PIN) == LOW),
       _debounceEndMs(millis() + 500),   // 500 ms startup grace — ignore boot glitches
@@ -78,19 +80,29 @@ void StateMachine::update(bool hasRaw, int32_t latestRaw) {
             }
             uint32_t elapsed = now - _countdownStartMs;
             if (elapsed >= COUNTDOWN_DURATION_S * 1000UL) {
-                state = STATE_FIRING;
                 _ignition.fire(DEFAULT_FIRE_PULSE_MS);
+                _fireCaptureStartMs = now;
+                state = STATE_FIRING;
                 Serial.println("[ARROW] FIRE");
             }
             break;
         }
 
         case STATE_FIRING:
-            if (!_ignition.isFiring()) {
-                // Normal completion: flush log and return to idle for next test
+            // Hold burst capture for FIRE_CAPTURE_DURATION_S regardless of MOSFET pulse length.
+            // The ignition.update() handles MOSFET gate timing automatically.
+            if (now - _fireCaptureStartMs >= FIRE_CAPTURE_DURATION_S * 1000UL) {
+                _postburnStartMs = now;
+                state = STATE_POSTBURN;
+                Serial.println("[ARROW] burst capture complete — post-burn monitoring");
+            }
+            break;
+
+        case STATE_POSTBURN:
+            if (now - _postburnStartMs >= POSTBURN_DURATION_S * 1000UL) {
                 logger.flush();
                 state = STATE_IDLE;
-                Serial.println("[ARROW] fire complete — returning to idle");
+                Serial.println("[ARROW] post-burn complete — idle");
             }
             break;
     }

@@ -81,6 +81,9 @@ void setup() {
     leds.selfTest();
     Serial.println("[ARROW] self-test done");
 
+    // Blue LED on during remaining init (SD, ADC zero-cal, etc.) to show system is alive
+    digitalWrite(LED_BLUE_PIN, HIGH);
+
     analogReadResolution(12);
 
     pinMode(BUTTON_PIN, INPUT_PULLUP);
@@ -114,10 +117,11 @@ void setup() {
 }
 
 void loop() {
-    static uint8_t  prevState     = STATE_IDLE;
-    static uint32_t lastDebugMs   = 0;
-    static uint32_t drdyCount     = 0;
-    static uint32_t lastThermalMs = 0;
+    static uint8_t  prevState           = STATE_IDLE;
+    static uint32_t lastDebugMs         = 0;
+    static uint32_t drdyCount           = 0;
+    static uint32_t lastThermalMs       = 0;
+    static uint16_t postburnDecimate    = 0;
 
     // Service DRDY — time-critical, handled first
     if (drdy_ready) {
@@ -132,29 +136,45 @@ void loop() {
         if (rec.channel == CH_THERMISTOR) {
             thermals.updateThermistor(rec.filtered);
         }
-        logger.logSample(rec);
+        if (sm->state == STATE_POSTBURN) {
+            // Decimate post-burn to ~200 SPS/channel — still detailed enough for graphs
+            if (++postburnDecimate >= POSTBURN_DECIMATE) {
+                postburnDecimate = 0;
+                logger.logSample(rec);
+            }
+        } else {
+            logger.logSample(rec);
+        }
     }
 
     uint32_t now = millis();
 
-    // Read thermal sensors at 4 Hz (MLX90614 via I2C) — skipped during firing to avoid I2C latency
-    if (sm->state != STATE_FIRING && now - lastThermalMs >= THERMAL_INTERVAL_MS) {
+    // MLX90614 at 4 Hz — runs in all states including FIRING.
+    // I2C read (~1-2 ms) causes ~14 missed DRDY pulses at 7200 SPS (0.2% loss); acceptable.
+    if (now - lastThermalMs >= THERMAL_INTERVAL_MS) {
         thermals.read();
         lastThermalMs = now;
     }
 
     if (sm->state == STATE_FIRING && prevState != STATE_FIRING) {
-        // MOSFET just turned on: lock to load cell at 7200 SPS, switch to RAM burst capture
-        sampler.lockChannel(CH_LOADCELL);
+        // Entry: 2-channel burst — LC + Strain at 3600 SPS each, 7 s window
+        sampler.lockTwoChannels(CH_LOADCELL, CH_STRAIN);
         logger.logEvent("IGNITION", micros());
         logger.beginBurst();
-        Serial.println("[ARROW] STATE → FIRING — burst capture active (7200 SPS, LC only)");
+        postburnDecimate = 0;
+        Serial.println("[ARROW] STATE → FIRING — 2-ch burst (LC+Strain, 3600 SPS each, 7 s)");
     }
-    if (prevState == STATE_FIRING && sm->state != STATE_FIRING) {
-        // Fire pulse complete: resume 3-channel rotation, flush burst buffer to SD
+    if (prevState == STATE_FIRING && sm->state == STATE_POSTBURN) {
+        // Burst capture done: resume 3-channel rotation, flush 7 s of burst data to SD
         sampler.unlockChannel();
-        logger.endBurst();
-        Serial.println("[ARROW] burst capture flushed to SD");
+        logger.endBurst();  // ~200-400 ms blocking SD write — some post-burn samples may queue
+        logger.logEvent("POSTBURN_START", micros());
+        postburnDecimate = 0;
+        Serial.println("[ARROW] burst flushed — post-burn monitoring started (20 s, 200 SPS/ch)");
+    }
+    if (prevState == STATE_POSTBURN && sm->state == STATE_IDLE) {
+        logger.logEvent("POSTBURN_END", micros());
+        Serial.println("[ARROW] post-burn complete — idle");
     }
     if (sm->state != prevState) {
         Serial.print("[ARROW] state change: ");

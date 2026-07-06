@@ -22,7 +22,9 @@ private:
     Ignition&  _ignition;
     LEDs&      _leds;
 
-    uint32_t   _countdownStartMs;   // millis() when countdown began
+    uint32_t   _countdownStartMs;    // millis() when countdown began
+    uint32_t   _fireCaptureStartMs;  // millis() when STATE_FIRING was entered
+    uint32_t   _postburnStartMs;     // millis() when STATE_POSTBURN was entered
     bool       _rawPrev;            // last raw reading (true = pressed / LOW)
     bool       _buttonPressed;      // debounced state (true = currently pressed)
     uint32_t   _debounceEndMs;      // raw must be stable until this time

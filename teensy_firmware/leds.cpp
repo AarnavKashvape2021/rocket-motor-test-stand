@@ -20,10 +20,10 @@ void LEDs::updateStatus(uint8_t state, uint8_t continuity, uint16_t batteryMv) {
 
 void LEDs::_updateLeds() {
     if (_state == STATE_IDLE) {
-        // Green solid: safe, ready for countdown
+        // Green solid + blue 1 Hz heartbeat: safe, system alive
         digitalWrite(LED_RED_PIN,   LOW);
         digitalWrite(LED_GREEN_PIN, HIGH);
-        digitalWrite(LED_BLUE_PIN,  LOW);
+        digitalWrite(LED_BLUE_PIN,  _blinkOn(1000, 500) ? HIGH : LOW);
         _stopBuzzer();
 
     } else if (_state == STATE_COUNTDOWN) {
@@ -41,10 +41,17 @@ void LEDs::_updateLeds() {
         _beepContinuous();
 
     } else if (_state == STATE_FIRING) {
-        // All off: igniter active
+        // All off during burst capture
         digitalWrite(LED_RED_PIN,   LOW);
         digitalWrite(LED_GREEN_PIN, LOW);
         digitalWrite(LED_BLUE_PIN,  LOW);
+        _stopBuzzer();
+
+    } else if (_state == STATE_POSTBURN) {
+        // Blue solid: post-burn monitoring in progress
+        digitalWrite(LED_RED_PIN,   LOW);
+        digitalWrite(LED_GREEN_PIN, LOW);
+        digitalWrite(LED_BLUE_PIN,  HIGH);
         _stopBuzzer();
     }
 }

@@ -89,6 +89,14 @@ constexpr uint8_t  WATCHDOG_TIMEOUT_S      = 8;     // Hardware WDT timeout
 constexpr uint32_t COUNTDOWN_DURATION_S = 20;  // Total countdown length (seconds)
 constexpr uint32_t WARNING_DURATION_S   = 5;   // Final warning phase (solid red + buzzer)
 
+// ── Firing & Post-burn ─────────────────────────────────────────────────────
+// FIRE_CAPTURE_DURATION_S: ADC burst window starting from MOSFET on.
+//   Longer than MOSFET pulse to capture pre-ignition lag, full burn, and tail-off.
+constexpr uint32_t FIRE_CAPTURE_DURATION_S = 7;   // seconds of high-rate burst data
+constexpr uint32_t POSTBURN_DURATION_S     = 20;  // seconds of post-burn monitoring
+// Log every POSTBURN_DECIMATE-th sample during post-burn (~200 SPS/channel from 2400 SPS/ch)
+constexpr uint16_t POSTBURN_DECIMATE       = 12;
+
 // ── Continuity ADC Thresholds (12-bit, 3.3V ref) ──────────────────────────
 // Call analogReadResolution(12) in setup() so these apply directly.
 constexpr uint16_t CONTINUITY_OPEN_MIN  = 3800;  // > this = OPEN (no igniter)
@@ -125,10 +133,11 @@ constexpr uint8_t ACK_REJECTED = 1;
 constexpr uint8_t ACK_ERROR    = 2;
 
 // ── State byte values ──────────────────────────────────────────────────────
-constexpr uint8_t STATE_IDLE      = 0x00;  // Waiting for button press; green LED solid
+constexpr uint8_t STATE_IDLE      = 0x00;  // Waiting for button press; green solid + blue 1 Hz heartbeat
 constexpr uint8_t STATE_COUNTDOWN = 0x01;  // 20 s countdown (first 15 s); red LED 2 Hz blink
 constexpr uint8_t STATE_WARNING   = 0x02;  // Final 5 s; red LED solid, buzzer continuous
-constexpr uint8_t STATE_FIRING    = 0x03;  // MOSFET active; all LEDs off, buzzer off
+constexpr uint8_t STATE_FIRING    = 0x03;  // Burst capture; all LEDs off, buzzer off
+constexpr uint8_t STATE_POSTBURN  = 0x04;  // Post-burn monitoring 20 s; blue solid
 
 // ── Continuity byte values ─────────────────────────────────────────────────
 constexpr uint8_t CONT_UNKNOWN = 0x00;

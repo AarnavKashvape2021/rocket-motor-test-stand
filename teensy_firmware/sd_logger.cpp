@@ -7,7 +7,7 @@
 #define DMAMEM
 #endif
 
-DMAMEM static SampleRecord s_burstBuf[BURST_DEPTH];
+DMAMEM static BurstRecord s_burstBuf[BURST_DEPTH];
 
 SDLogger::SDLogger() : _ready(false), _burst(false), _bufCount(0), _burstCount(0) {}
 
@@ -39,11 +39,10 @@ void SDLogger::logSample(const SampleRecord& rec) {
     if (!_ready) return;
 
     if (_burst) {
-        // Burst mode: accumulate in OCRAM, no SD writes, no blocking
         if (_burstCount < BURST_DEPTH) {
-            s_burstBuf[_burstCount++] = rec;
+            s_burstBuf[_burstCount++] = {rec.channel, rec.timestamp_us, rec.raw};
         }
-        // Silently drop if overflow — prefer no blocking over data loss notification
+        // Silently drop on overflow — no blocking ever during burst
         return;
     }
 
@@ -85,9 +84,18 @@ void SDLogger::beginBurst() {
 void SDLogger::endBurst() {
     if (!_burst) return;
     _burst = false;
-    // Write all captured burst samples to SD in one sequential pass
-    for (uint16_t i = 0; i < _burstCount; i++) {
-        _writeSample(s_burstBuf[i]);
+    // Write all burst records to SD in one sequential pass.
+    // IIR was bypassed so filtered≈raw; write raw as both raw_counts and filtered
+    // columns to keep CSV schema consistent with normal-mode rows.
+    for (uint32_t i = 0; i < _burstCount; i++) {
+        const BurstRecord& r = s_burstBuf[i];
+        _file.print(r.channel);           _file.print(',');
+        _file.print(r.timestamp_us);      _file.print(',');
+        _file.print(r.raw);               _file.print(',');
+        _file.print((float)r.raw, 1);     _file.print(',');  // filtered = raw (IIR off)
+        _file.print(0);                   _file.print(',');  // status
+        _file.print(0);                   _file.print(',');  // clip_flag
+        _file.println(0);                                     // pga_clip
     }
     if (_burstCount > 0) _file.flush();
     _burstCount = 0;

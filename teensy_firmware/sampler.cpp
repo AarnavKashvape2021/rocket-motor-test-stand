@@ -10,7 +10,11 @@ static constexpr float IIR_ALPHA[3] = {
     0.0f,  // CH_THERMISTOR: no IIR — temperature computed directly in tick()
 };
 
-Sampler::Sampler(ADS1262& adc) : _adc(adc), _locked(false), _lockedCh(CH_LOADCELL) {
+Sampler::Sampler(ADS1262& adc)
+    : _adc(adc), _locked(false),
+      _lockedChannels{CH_LOADCELL, CH_STRAIN}, _numLockedChannels(1),
+      _lockedCh(CH_LOADCELL)
+{
     for (int ch = 0; ch < 3; ch++) {
         _offset[ch]    = 0;
         _iirState[ch]  = 0.0f;
@@ -76,7 +80,12 @@ SampleRecord Sampler::tick() {
     uint8_t ch  = _adc.currentChannel();
 
     if (_locked) {
-        // Stay on locked channel — do not advance MUX
+        if (_numLockedChannels == 2) {
+            // Alternate MUX between the two locked channels (3600 SPS each)
+            uint8_t other = (ch == _lockedChannels[0]) ? _lockedChannels[1] : _lockedChannels[0];
+            _adc.setChannel(other);
+        }
+        // else: single-channel lock — MUX stays put
     } else {
         // Advance MUX: LOADCELL → STRAIN → THERMISTOR → LOADCELL
         if      (ch == CH_LOADCELL)   _adc.setChannel(CH_STRAIN);
@@ -115,10 +124,9 @@ SampleRecord Sampler::tick() {
     float medOut    = _medianFilter(ch, corrected);
 
     if (_locked) {
-        // Bypass IIR during burst capture — full bandwidth, no phase delay
-        bool clipped  = false;
-        rec.filtered  = _clip(ch, medOut, clipped);
-        rec.clip_flag = clipped;
+        // Burst mode: median only, IIR bypassed, no clip — preserve full dynamic range
+        rec.filtered  = medOut;
+        rec.clip_flag = false;
         return rec;
     }
 
@@ -136,9 +144,20 @@ SampleRecord Sampler::tick() {
 }
 
 void Sampler::lockChannel(uint8_t ch) {
+    _lockedChannels[0]  = ch;
+    _numLockedChannels  = 1;
+    _lockedCh           = ch;
     _adc.setChannel(ch);
-    _locked   = true;
-    _lockedCh = ch;
+    _locked = true;
+}
+
+void Sampler::lockTwoChannels(uint8_t ch1, uint8_t ch2) {
+    _lockedChannels[0]  = ch1;
+    _lockedChannels[1]  = ch2;
+    _numLockedChannels  = 2;
+    _lockedCh           = ch1;
+    _adc.setChannel(ch1);
+    _locked = true;
 }
 
 void Sampler::unlockChannel() {

@@ -11,9 +11,18 @@
 #include "config.h"
 #include "sampler.h"
 
-// Burst buffer depth: 10800 samples covers 1.5 s at 7200 SPS (load cell only).
-// Stored in OCRAM via DMAMEM — does not consume DTCM budget.
-static constexpr uint16_t BURST_DEPTH = 10800;
+// Compact burst record: channel + timestamp + raw only (9 bytes packed).
+// IIR is bypassed during burst so filtered≈raw; full SampleRecord (16 B) would
+// overflow OCRAM for a 7-second, 2-channel capture.
+struct __attribute__((packed)) BurstRecord {
+    uint8_t  channel;
+    uint32_t timestamp_us;
+    int32_t  raw;
+};
+
+// 7 s × 7200 SPS (2 channels: LC + Strain, 3600 SPS each) = 50400 samples.
+// Memory: 50400 × 9 B = 453 KB in OCRAM (Teensy 4.1 has 512 KB OCRAM).
+static constexpr uint32_t BURST_DEPTH = 7UL * 7200UL;
 
 class SDLogger {
 public:
@@ -51,8 +60,7 @@ private:
     SampleRecord _buf[SD_FLUSH_INTERVAL];
     uint16_t     _bufCount;
 
-    // Burst buffer pointer — points to DMAMEM global in sd_logger.cpp
-    uint16_t     _burstCount;
+    uint32_t     _burstCount;  // index into DMAMEM BurstRecord array
 
     void _writeSample(const SampleRecord& r);
 };

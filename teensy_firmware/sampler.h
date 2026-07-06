@@ -29,10 +29,12 @@ public:
     // Call when drdy_ready flag is set. Returns populated SampleRecord.
     SampleRecord tick();
 
-    // Lock to a single channel (e.g. CH_LOADCELL) for maximum sample rate.
-    // While locked: MUX does not advance, IIR is bypassed (full bandwidth).
-    // Use during STATE_FIRING for burst data capture at 7200 SPS load-cell-only.
+    // Lock to a single channel at 7200 SPS (IIR bypassed).
     void lockChannel(uint8_t ch);
+
+    // Lock to two channels alternating at 3600 SPS each (IIR bypassed).
+    // Use during STATE_FIRING: lockTwoChannels(CH_LOADCELL, CH_STRAIN).
+    void lockTwoChannels(uint8_t ch1, uint8_t ch2);
 
     // Resume 3-channel rotation (LOADCELL → STRAIN → THERMISTOR).
     void unlockChannel();
@@ -46,7 +48,9 @@ private:
     float    _medianBuf[3][MEDIAN_WINDOW];
     uint8_t  _medianIdx[3];
     bool     _locked;
-    uint8_t  _lockedCh;
+    uint8_t  _lockedChannels[2];  // [0]=primary, [1]=secondary (for 2-ch lock)
+    uint8_t  _numLockedChannels;  // 1 or 2
+    uint8_t  _lockedCh;           // kept for isLocked() compat
 
     void  _collectZeroSamples();
     float _medianFilter(uint8_t ch, float value);
