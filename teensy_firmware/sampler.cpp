@@ -55,10 +55,10 @@ void Sampler::begin() {
 }
 
 void Sampler::_collectZeroSamples() {
-    // Iterative LC tare: repeat until two consecutive readings agree within ±0.5%.
+    // Iterative LC tare: repeat until two consecutive readings agree within ±0.1%.
     // Tares whatever is on the load cell — no need to remove mass first.
     // CH_STRAIN skipped (wires broken).
-    const float   STABLE_PERCENT = 0.5f;  // convergence threshold: ±0.5%
+    const float   STABLE_PERCENT = 0.1f;  // convergence threshold: ±0.1%
     const uint8_t MAX_ITER       = 10;
 
     _adc.stopContinuous();
@@ -70,9 +70,10 @@ void Sampler::_collectZeroSamples() {
     delay(2000);  // Full settle time per ADS1262 datasheet + channel switch transient
 
     // Chop mode (MODE0=0x02) roughly halves the effective DRDY rate, so the true
-    // period at 400 SPS is ~5 ms — right at DRDY_TIMEOUT_MS's default. Use a
-    // generous explicit timeout here (~4x margin) instead of the tight burst-mode default.
-    const uint32_t TARE_DRDY_TIMEOUT_MS = 20;
+    // period at 400 SPS is longer than the naive ~5 ms estimate — 20 ms margin still
+    // left ~33% of reads timing out empirically. Boot-time taring isn't latency-critical,
+    // so use a large explicit timeout here instead of the tight burst-mode default.
+    const uint32_t TARE_DRDY_TIMEOUT_MS = 50;
 
     int32_t prev = 0;
     for (uint8_t iter = 0; iter < MAX_ITER; iter++) {
