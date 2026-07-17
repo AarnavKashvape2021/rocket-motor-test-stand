@@ -2,7 +2,7 @@
 // Target: Teensy 4.1 (iMXRT1062, 600 MHz Cortex-M7), Teensyduino >= 1.57
 //
 // Standalone button-triggered ignition sequence (no wireless comms):
-//   Press BUTTON_PIN (pin 7) → 20 s countdown begins (red LED 2 Hz blink)
+//   Press BUTTON_PIN (pin 7) → 30 s countdown begins (red LED 2 Hz blink)
 //   Last 5 s → red LED solid + buzzer continuous
 //   At t=0 → MOSFET fires for DEFAULT_FIRE_PULSE_MS (2000 ms), then returns to idle
 //   Press again during countdown or warning → cancel and return to idle

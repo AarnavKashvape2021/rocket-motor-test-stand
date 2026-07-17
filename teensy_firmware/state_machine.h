@@ -1,8 +1,8 @@
 #pragma once
 // state_machine.h — Standalone button-triggered ignition state machine for ARROW.
-// No wireless comms. Button press starts a 20-second countdown.
+// No wireless comms. Button press starts a 30-second countdown.
 // A second press during countdown or warning phase cancels the sequence.
-// Sequence: IDLE → COUNTDOWN (15 s, red blink) → WARNING (5 s, red solid + buzzer) → FIRING.
+// Sequence: IDLE → COUNTDOWN (25 s, red blink) → WARNING (5 s, red solid + buzzer) → FIRING.
 
 #include <Arduino.h>
 #include "config.h"

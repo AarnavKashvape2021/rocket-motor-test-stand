@@ -86,7 +86,7 @@ constexpr uint16_t DEFAULT_FIRE_PULSE_MS   = 2000;  // MOSFET on-time in ms
 constexpr uint8_t  WATCHDOG_TIMEOUT_S      = 8;     // Hardware WDT timeout
 
 // ── Countdown Sequence ─────────────────────────────────────────────────────
-constexpr uint32_t COUNTDOWN_DURATION_S = 20;  // Total countdown length (seconds)
+constexpr uint32_t COUNTDOWN_DURATION_S = 30;  // Total countdown length (seconds)
 constexpr uint32_t WARNING_DURATION_S   = 5;   // Final warning phase (solid red + buzzer)
 
 // ── Firing & Post-burn ─────────────────────────────────────────────────────
@@ -134,7 +134,7 @@ constexpr uint8_t ACK_ERROR    = 2;
 
 // ── State byte values ──────────────────────────────────────────────────────
 constexpr uint8_t STATE_IDLE      = 0x00;  // Waiting for button press; green solid + blue 1 Hz heartbeat
-constexpr uint8_t STATE_COUNTDOWN = 0x01;  // 20 s countdown (first 15 s); red LED 2 Hz blink
+constexpr uint8_t STATE_COUNTDOWN = 0x01;  // 30 s countdown (first 25 s); red LED 2 Hz blink
 constexpr uint8_t STATE_WARNING   = 0x02;  // Final 5 s; red LED solid, buzzer continuous
 constexpr uint8_t STATE_FIRING    = 0x03;  // Burst capture; all LEDs off, buzzer off
 constexpr uint8_t STATE_POSTBURN  = 0x04;  // Post-burn monitoring 20 s; blue solid
