@@ -127,6 +127,7 @@ void loop() {
     static uint32_t lcErrCount          = 0;  // diagnostic: LC reads that came back zeroed (readData() timeout)
     static uint32_t drainUs             = 0;  // diagnostic: time spent draining the sample queue (mostly SD I/O)
     static uint32_t tickUs              = 0;  // diagnostic: time spent in the drdy_ready-triggered tick() block
+    static uint32_t extClkCount         = 0;  // diagnostic: valid samples where STATUS.EXTCLK bit was set
 
     // Service DRDY — time-critical, handled first
     if (drdy_ready) {
@@ -143,8 +144,14 @@ void loop() {
     while (popSample(rec)) {
         // Heuristic: on a readData() timeout, tick() zeroes raw/status/filtered together —
         // real LC data essentially never lands on that exact combination.
-        if (rec.channel == CH_LOADCELL && rec.raw == 0 && rec.status == 0) {
+        bool looksLikeError = (rec.channel == CH_LOADCELL && rec.raw == 0 && rec.status == 0);
+        if (looksLikeError) {
             lcErrCount++;
+        } else if (rec.status & 0x20) {
+            // STATUS bit 5 (EXTCLK): 1 = ADC thinks it's running on an external clock.
+            // If this is ever set on a board with no external clock wired, the ADC may
+            // be misdetecting noise on XTAL1 as a clock source, silently changing its timebase.
+            extClkCount++;
         }
         if (sm->state == STATE_POSTBURN) {
             // Decimate post-burn to ~200 SPS/channel — still detailed enough for graphs
@@ -236,12 +243,15 @@ void loop() {
         Serial.print("  drainMs/5s=");
         Serial.print(drainUs / 1000);
         Serial.print("  isr/5s=");
-        Serial.println(isr_count);
+        Serial.print(isr_count);
+        Serial.print("  extClk/5s=");
+        Serial.println(extClkCount);
         drdyCount   = 0;
         lcErrCount  = 0;
         tickUs      = 0;
         drainUs     = 0;
         isr_count   = 0;
+        extClkCount = 0;
         lastDebugMs = now;
     }
 
