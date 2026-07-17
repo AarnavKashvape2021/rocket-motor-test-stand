@@ -273,6 +273,14 @@ constexpr float    LOADCELL_LPF_HZ    = 100.0f;
 constexpr float    STRAIN_LPF_HZ      = 50.0f;
 constexpr uint16_t ZERO_SAMPLE_COUNT  = 200;
 
+// A single DRDY timeout is usually transient jitter, not a hang — the ADS1262
+// keeps converting on its own in continuous mode. Only force a full
+// hardwareReset()+configure() after this many CONSECUTIVE misses, since the
+// reset itself is a bigger disturbance than an occasional missed read and
+// needs its own settle time (resetting on every miss caused a cascade where
+// the reset's aftermath caused the next miss, which triggered another reset).
+constexpr uint8_t  RESET_AFTER_N_TIMEOUTS = 5;
+
 // ── Physical clip range (raw ADC counts post-offset) ──────────────────────
 constexpr int32_t LOADCELL_CLIP_MIN = INT32_MIN;
 constexpr int32_t LOADCELL_CLIP_MAX = INT32_MAX;

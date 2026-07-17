@@ -31,7 +31,10 @@ public:
     // Pass a larger value at slower data rates — chop mode roughly halves the
     // effective DRDY period, so 400 SPS + chop lands right at the 5 ms default.
     // Returns AdcSample with error=true on DRDY timeout.
-    // On timeout, triggers hardwareReset() + configure() before returning.
+    // A single timeout is usually just transient jitter — the ADC keeps converting
+    // on its own in continuous mode, so it just returns an error and lets the next
+    // DRDY cycle recover naturally. Only after RESET_AFTER_N_TIMEOUTS consecutive
+    // misses (a genuine hang, not jitter) does it force hardwareReset()+configure().
     AdcSample readData(uint32_t timeoutMs = DRDY_TIMEOUT_MS);
 
     // Switch MUX, gain, and reference for the given channel (CH_LOADCELL / CH_STRAIN).
@@ -54,6 +57,7 @@ public:
 private:
     uint8_t _cs, _start, _reset, _drdy;
     uint8_t _currentChannel;
+    uint8_t _consecutiveTimeouts;
 
     void    _writeReg(uint8_t reg, uint8_t value);
     uint8_t _readReg(uint8_t reg);

@@ -3,7 +3,7 @@
 ADS1262::ADS1262(uint8_t spiId, uint8_t csPin, uint8_t startPin,
                  uint8_t resetPin, uint8_t drdyPin)
     : _cs(csPin), _start(startPin), _reset(resetPin), _drdy(drdyPin),
-      _currentChannel(CH_LOADCELL)
+      _currentChannel(CH_LOADCELL), _consecutiveTimeouts(0)
 {
     (void)spiId;
 }
@@ -113,20 +113,26 @@ AdcSample ADS1262::readData(uint32_t timeoutMs) {
     uint32_t start = millis();
     while (digitalRead(_drdy) == HIGH) {
         if (millis() - start > timeoutMs) {
-            hardwareReset();
-            delay(10);
-            configure();
-            startContinuous();  // must restart after reset — configure() leaves ADC stopped
-            // A full reset is a bigger disturbance than a simple gain/mux switch, which
-            // elsewhere needed up to 50ms to settle. Without a comparable settle here, the
-            // very next readData() call can time out too, cascading into a reset loop that
-            // never recovers on its own until something else (e.g. a longer external delay)
-            // breaks it.
-            delay(30);
+            _consecutiveTimeouts++;
+            if (_consecutiveTimeouts >= RESET_AFTER_N_TIMEOUTS) {
+                // Genuine hang, not jitter — the ADC hasn't recovered on its own
+                // over several consecutive misses. Force it back to a known state.
+                hardwareReset();
+                delay(10);
+                configure();
+                startContinuous();  // must restart after reset — configure() leaves ADC stopped
+                delay(30);          // let it actually settle before the next attempt
+                _consecutiveTimeouts = 0;
+            }
+            // else: likely transient jitter — the ADC keeps converting on its own in
+            // continuous mode, so just report the miss and let the next DRDY cycle
+            // recover naturally. No reset (that would be a bigger disturbance than
+            // the miss itself, and was previously causing a self-sustaining cascade).
             result.error = true;
             return result;
         }
     }
+    _consecutiveTimeouts = 0;  // got a real reading — reset the failure streak
 
     // 5 bytes: [STATUS][D3][D2][D1][D0]
     uint8_t buf[5];
