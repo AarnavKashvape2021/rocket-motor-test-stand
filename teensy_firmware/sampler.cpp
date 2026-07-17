@@ -130,11 +130,11 @@ SampleRecord Sampler::tick() {
             _adc.setChannel(other);
         }
         // else: single-channel lock — MUX stays put
-    } else {
-        // 2-channel rotation: LOADCELL ↔ THERMISTOR (CH_STRAIN bypassed — broken wires)
-        if (ch == CH_LOADCELL) _adc.setChannel(CH_THERMISTOR);
-        else                   _adc.setChannel(CH_LOADCELL);
     }
+    // else: unlocked — stays on CH_LOADCELL continuously.
+    // Thermistor is polled separately via readThermistorOnce() (see sampler.h);
+    // rotating it in here would switch gain (32→1) on every sample and needs
+    // more settling than the 5 ms burst-mode DRDY timeout allows.
 
     SampleRecord rec;
     rec.channel      = ch;
@@ -145,20 +145,6 @@ SampleRecord Sampler::tick() {
 
     if (s.error) {
         rec.filtered  = 0.0f;
-        rec.clip_flag = false;
-        return rec;
-    }
-
-    // CH_THERMISTOR: ratiometric counts → °C via Beta equation; no offset or filter
-    if (!_locked && ch == CH_THERMISTOR) {
-        float fraction = (float)s.raw / 2147483648.0f;
-        if (fraction > 0.001f && fraction < 0.999f) {
-            float r     = THERM_R_FIXED * fraction / (1.0f - fraction);
-            float inv_T = (1.0f / THERM_T0_K) + (1.0f / THERM_BETA) * logf(r / THERM_R0);
-            rec.filtered = (1.0f / inv_T) - 273.15f;
-        } else {
-            rec.filtered = NAN;
-        }
         rec.clip_flag = false;
         return rec;
     }
@@ -200,7 +186,50 @@ void Sampler::lockTwoChannels(uint8_t ch1, uint8_t ch2) {
 
 void Sampler::unlockChannel() {
     _locked = false;
-    _adc.setChannel(CH_LOADCELL);  // Resume rotation from load cell
+    _adc.setChannel(CH_LOADCELL);  // Resume continuous LC sampling
+}
+
+ThermistorSample Sampler::readThermistorOnce() {
+    ThermistorSample result = {NAN, 0, false};
+    if (_locked) return result;  // never interrupt burst capture during FIRING
+
+    _adc.stopContinuous();
+    delay(20);
+    _adc.setChannel(CH_THERMISTOR);
+    delay(20);
+    _adc.startContinuous();
+    delay(200);  // settle after gain/mux change (GAIN_32 → GAIN_1)
+
+    // Same generous per-read margin used for LC taring — this channel switch
+    // needs real settling time and isn't on the fast/burst-mode DRDY budget.
+    const uint16_t  N          = 50;
+    const uint32_t  TIMEOUT_MS = 50;
+    int64_t  total = 0;
+    uint16_t ok    = 0;
+    for (uint16_t i = 0; i < N; i++) {
+        AdcSample s = _adc.readData(TIMEOUT_MS);
+        if (!s.error) { total += s.raw; ok++; }
+    }
+
+    _adc.stopContinuous();
+    delay(20);
+    _adc.setChannel(CH_LOADCELL);
+    delay(20);
+    _adc.startContinuous();
+    delay(200);  // settle back before resuming fast LC sampling
+
+    if (ok == 0) return result;
+    int32_t raw = (int32_t)(total / (int64_t)ok);
+
+    float fraction = (float)raw / 2147483648.0f;
+    if (fraction > 0.001f && fraction < 0.999f) {
+        float r     = THERM_R_FIXED * fraction / (1.0f - fraction);
+        float inv_T = (1.0f / THERM_T0_K) + (1.0f / THERM_BETA) * logf(r / THERM_R0);
+        result.tempC = (1.0f / inv_T) - 273.15f;
+    }
+    result.raw = raw;
+    result.ok  = true;
+    return result;
 }
 
 float Sampler::_medianFilter(uint8_t ch, float value) {

@@ -1,6 +1,9 @@
 #pragma once
-// sampler.h — Three-channel ADS1262 orchestration + filter pipeline.
-// Channels: CH_LOADCELL (0), CH_STRAIN (1), CH_THERMISTOR (2).
+// sampler.h — ADS1262 orchestration + filter pipeline.
+// Continuous channel: CH_LOADCELL (0), sampled every tick() at full rate.
+// CH_STRAIN (1) is bypassed (broken wires). CH_THERMISTOR (2) is polled
+// explicitly and slowly via readThermistorOnce() — see config.h note on
+// THERMISTOR_POLL_INTERVAL_MS for why it isn't rotated in with LOADCELL.
 // tick() is called from loop() when drdy_ready is set.
 
 #include <Arduino.h>
@@ -17,6 +20,12 @@ struct SampleRecord {
     bool     pga_clip;
 };
 
+struct ThermistorSample {
+    float   tempC;  // NaN if not ok
+    int32_t raw;    // averaged raw counts
+    bool    ok;     // false if all reads timed out, or a burst was in progress
+};
+
 class Sampler {
 public:
     explicit Sampler(ADS1262& adc);
@@ -25,21 +34,29 @@ public:
     // Call from setup() before startContinuous().
     void begin();
 
-    // Process one sample for the current channel, switch MUX to next channel.
-    // Call when drdy_ready flag is set. Returns populated SampleRecord.
+    // Process one sample. Stays on CH_LOADCELL continuously when unlocked
+    // (see readThermistorOnce() for the thermistor path). Call when drdy_ready
+    // flag is set. Returns populated SampleRecord.
     SampleRecord tick();
 
-    // Lock to a single channel at 7200 SPS (IIR bypassed).
+    // Lock to a single channel at 7200 SPS (IIR bypassed). Used for STATE_FIRING
+    // burst capture: lockChannel(CH_LOADCELL).
     void lockChannel(uint8_t ch);
 
     // Lock to two channels alternating at 3600 SPS each (IIR bypassed).
-    // Use during STATE_FIRING: lockTwoChannels(CH_LOADCELL, CH_STRAIN).
     void lockTwoChannels(uint8_t ch1, uint8_t ch2);
 
-    // Resume 3-channel rotation (LOADCELL → STRAIN → THERMISTOR).
+    // Resume continuous CH_LOADCELL sampling.
     void unlockChannel();
 
     bool isLocked() const { return _locked; }
+
+    // Blocking, one-shot thermistor read: stops the ADC, switches to
+    // CH_THERMISTOR, settles, averages N samples with a generous timeout,
+    // switches back to CH_LOADCELL, settles, and resumes. Takes ~450 ms.
+    // Do NOT call during STATE_FIRING — returns ok=false if locked.
+    // Call at THERMISTOR_POLL_INTERVAL_MS cadence from loop().
+    ThermistorSample readThermistorOnce();
 
 private:
     ADS1262& _adc;

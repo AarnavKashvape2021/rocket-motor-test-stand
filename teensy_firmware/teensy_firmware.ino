@@ -121,6 +121,7 @@ void loop() {
     static uint32_t lastDebugMs         = 0;
     static uint32_t drdyCount           = 0;
     static uint32_t lastThermalMs       = 0;
+    static uint32_t lastThermistorMs    = 0;
     static uint16_t postburnDecimate    = 0;
 
     // Service DRDY — time-critical, handled first
@@ -133,9 +134,6 @@ void loop() {
 
     SampleRecord rec;
     while (popSample(rec)) {
-        if (rec.channel == CH_THERMISTOR) {
-            thermals.updateThermistor(rec.filtered);
-        }
         if (sm->state == STATE_POSTBURN) {
             // Decimate post-burn to ~200 SPS/channel — still detailed enough for graphs
             if (++postburnDecimate >= POSTBURN_DECIMATE) {
@@ -156,21 +154,40 @@ void loop() {
         lastThermalMs = now;
     }
 
+    // NTC thermistor at 1 Hz — never during FIRING (readThermistorOnce() blocks
+    // ~450 ms switching MUX/gain, which would corrupt the burst capture).
+    if (sm->state != STATE_FIRING && now - lastThermistorMs >= THERMISTOR_POLL_INTERVAL_MS) {
+        lastThermistorMs = now;
+        ThermistorSample ts = sampler.readThermistorOnce();
+        if (ts.ok) {
+            thermals.updateThermistor(ts.tempC);
+            SampleRecord trec;
+            trec.channel      = CH_THERMISTOR;
+            trec.timestamp_us = micros();
+            trec.raw          = ts.raw;
+            trec.filtered     = ts.tempC;
+            trec.status       = 0;
+            trec.clip_flag    = false;
+            trec.pga_clip     = false;
+            logger.logSample(trec);
+        }
+    }
+
     if (sm->state == STATE_FIRING && prevState != STATE_FIRING) {
-        // Entry: 2-channel burst — LC + Strain at 3600 SPS each, 7 s window
-        sampler.lockTwoChannels(CH_LOADCELL, CH_STRAIN);
+        // Entry: LC-only burst at 7200 SPS for 7 s (SG bypassed — broken wires)
+        sampler.lockChannel(CH_LOADCELL);
         logger.logEvent("IGNITION", micros());
         logger.beginBurst();
         postburnDecimate = 0;
-        Serial.println("[ARROW] STATE → FIRING — 2-ch burst (LC+Strain, 3600 SPS each, 7 s)");
+        Serial.println("[ARROW] STATE → FIRING — LC burst (7200 SPS, 7 s)");
     }
     if (prevState == STATE_FIRING && sm->state == STATE_POSTBURN) {
-        // Burst capture done: resume 3-channel rotation, flush 7 s of burst data to SD
+        // Burst capture done: resume continuous LC sampling, flush 7 s of burst data to SD
         sampler.unlockChannel();
         logger.endBurst();  // ~200-400 ms blocking SD write — some post-burn samples may queue
         logger.logEvent("POSTBURN_START", micros());
         postburnDecimate = 0;
-        Serial.println("[ARROW] burst flushed — post-burn monitoring started (20 s, 200 SPS/ch)");
+        Serial.println("[ARROW] burst flushed — post-burn monitoring started (20 s, ~200 SPS LC)");
     }
     if (prevState == STATE_POSTBURN && sm->state == STATE_IDLE) {
         logger.logEvent("POSTBURN_END", micros());

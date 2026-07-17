@@ -291,7 +291,13 @@ constexpr float    THERM_T0_K       = 298.15f;
 constexpr float    THERM_BETA       = 3950.0f;
 
 // ── Thermal sensor polling ─────────────────────────────────────────────────
-constexpr uint16_t THERMAL_INTERVAL_MS = 250;  // 4 Hz
+constexpr uint16_t THERMAL_INTERVAL_MS = 250;  // 4 Hz — MLX90614 (I2C, cheap to poll)
+
+// NTC thermistor is on the ADS1262 (shared with load cell). Reading it requires
+// a MUX+gain switch (GAIN_32 → GAIN_1) that needs real settling time, so it is
+// polled explicitly at a slow cadence instead of rotated in every ADC sample —
+// see Sampler::readThermistorOnce(). Thermistor changes slowly; 1 Hz is plenty.
+constexpr uint32_t THERMISTOR_POLL_INTERVAL_MS = 1000;
 
 // ── Desktop App constants (for reference) ─────────────────────────────────
 constexpr float BURN_THRESHOLD_PCT = 0.02f;
