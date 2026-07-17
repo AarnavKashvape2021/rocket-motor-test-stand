@@ -124,15 +124,20 @@ void loop() {
     static uint32_t lastThermistorMs    = 0;
     static uint16_t postburnDecimate    = 0;
     static uint32_t lcErrCount          = 0;  // diagnostic: LC reads that came back zeroed (readData() timeout)
+    static uint32_t drainUs             = 0;  // diagnostic: time spent draining the sample queue (mostly SD I/O)
+    static uint32_t tickUs              = 0;  // diagnostic: time spent in the drdy_ready-triggered tick() block
 
     // Service DRDY — time-critical, handled first
     if (drdy_ready) {
         drdy_ready = false;
         drdyCount++;
+        uint32_t t0 = micros();
         SampleRecord rec = sampler.tick();
         pushSample(rec);
+        tickUs += micros() - t0;
     }
 
+    uint32_t drainT0 = micros();
     SampleRecord rec;
     while (popSample(rec)) {
         // Heuristic: on a readData() timeout, tick() zeroes raw/status/filtered together —
@@ -150,6 +155,7 @@ void loop() {
             logger.logSample(rec);
         }
     }
+    drainUs += micros() - drainT0;
 
     uint32_t now = millis();
 
@@ -223,9 +229,15 @@ void loop() {
         Serial.print("  lcErr/5s=");
         Serial.print(lcErrCount);
         Serial.print("  fullReset/5s=");
-        Serial.println(adc.consumeResetCount());
+        Serial.print(adc.consumeResetCount());
+        Serial.print("  tickMs/5s=");
+        Serial.print(tickUs / 1000);
+        Serial.print("  drainMs/5s=");
+        Serial.println(drainUs / 1000);
         drdyCount   = 0;
         lcErrCount  = 0;
+        tickUs      = 0;
+        drainUs     = 0;
         lastDebugMs = now;
     }
 
