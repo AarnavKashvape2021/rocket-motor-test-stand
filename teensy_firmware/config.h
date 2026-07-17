@@ -71,14 +71,14 @@ constexpr uint8_t BUTTON_PIN      = 7;
 
 // ── ADS1262 Configuration ──────────────────────────────────────────────────
 constexpr uint32_t ADS_SPI_BAUDRATE  = 2000000;  // 2 MHz
-constexpr float    ADS_VREF_V        = 2.5f;      // Internal reference voltage (V)
+constexpr float    ADS_VREF_V        = 5.22f;     // AVDD reference voltage (= VEX, ratiometric)
 constexpr uint8_t  ADS_PGA_GAIN      = 32;        // PGA gain setting (x32)
 constexpr uint16_t ADS_DATA_RATE_SPS = 7200;      // Default operational data rate
 
 // ── Load Cell ──────────────────────────────────────────────────────────────
 constexpr uint16_t LOADCELL_CAPACITY_KG    = 300;
 constexpr float    LOADCELL_SENSITIVITY_MV = 2.000f;  // mV/V output at full scale
-constexpr float    LOADCELL_EXCITATION_V   = 5.0f;    // Excitation voltage
+constexpr float    LOADCELL_EXCITATION_V   = 5.22f;   // Excitation voltage (VEX) — must match ADS_VREF_V (ratiometric)
 constexpr float    LOADCELL_FULLSCALE_MV   = LOADCELL_SENSITIVITY_MV * LOADCELL_EXCITATION_V;
 
 // ── Safety Defaults ────────────────────────────────────────────────────────
@@ -245,8 +245,12 @@ constexpr uint8_t THERM_GAIN_CODE = GAIN_1;
 constexpr uint8_t THERM_REFMUX    = 0x24;  // AVDD/AGND ratiometric
 
 // ── Per-channel reference ─────────────────────────────────────────────────
-constexpr uint8_t LOADCELL_REFMUX = 0x00;
-constexpr uint8_t STRAIN_REFMUX   = 0x00;
+// AVDD/AVSS (0x24) — ratiometric with VEX = 5.22V. Must match ADS_VREF_V/LOADCELL_EXCITATION_V.
+// NOTE: 0x00 selects the ADS1262's INTERNAL 2.5V reference, which configure() never
+// enables via the POWER register — using 0x00 here would mean converting against an
+// invalid/unenabled reference, which plausibly explains erratic DRDY behavior.
+constexpr uint8_t LOADCELL_REFMUX = 0x24;
+constexpr uint8_t STRAIN_REFMUX   = 0x24;
 
 // ── Strain gauge physical constants ──────────────────────────────────────
 constexpr float STRAIN_GAUGE_FACTOR = 2.0f;
