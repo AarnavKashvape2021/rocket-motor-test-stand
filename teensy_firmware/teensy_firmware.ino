@@ -55,8 +55,9 @@ static bool peekLatest(SampleRecord& out) {
 }
 
 // ── DRDY interrupt flag ───────────────────────────────────────────────────
-static volatile bool drdy_ready = false;
-static void drdy_isr() { drdy_ready = true; }
+static volatile bool     drdy_ready = false;
+static volatile uint32_t isr_count  = 0;  // diagnostic: raw ISR fires, independent of loop() processing
+static void drdy_isr() { drdy_ready = true; isr_count++; }
 
 // ── Subsystems ────────────────────────────────────────────────────────────
 static ADS1262       adc(0, SPI_CS_PIN, ADS_START_PIN, ADS_RESET_PIN, ADS_DRDY_PIN);
@@ -233,11 +234,14 @@ void loop() {
         Serial.print("  tickMs/5s=");
         Serial.print(tickUs / 1000);
         Serial.print("  drainMs/5s=");
-        Serial.println(drainUs / 1000);
+        Serial.print(drainUs / 1000);
+        Serial.print("  isr/5s=");
+        Serial.println(isr_count);
         drdyCount   = 0;
         lcErrCount  = 0;
         tickUs      = 0;
         drainUs     = 0;
+        isr_count   = 0;
         lastDebugMs = now;
     }
 
