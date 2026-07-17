@@ -52,6 +52,10 @@ void Sampler::begin() {
     _adc.setChannel(CH_LOADCELL);
     _adc.setDataRate(2);
 
+    uint8_t mode1 = _adc.readReg(REG_MODE1);
+    Serial.print("[ADC] MODE1 readback: 0x"); Serial.print(mode1, HEX);
+    Serial.println(" (expect 0x0 — sinc1 filter, was previously stuck at FIR-mode default 0x80)");
+
     uint8_t mode2 = _adc.readReg(REG_MODE2);
     uint8_t expectMode2 = (uint8_t)((DR_7200 << 4) | GAIN_32);
     Serial.print("[ADC] MODE2 readback: 0x"); Serial.print(mode2, HEX);

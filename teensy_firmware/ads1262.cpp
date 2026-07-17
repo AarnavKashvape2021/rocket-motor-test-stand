@@ -62,8 +62,18 @@ void ADS1262::configure() {
     // INTERFACE: STATUS byte only (0x08). CRC bit ineffective on this chip.
     _writeReg(REG_INTERFACE, INTERFACE_STATUS_ONLY);
 
-    // MODE0: input chop bits[2:1]=01 = 0x02
-    _writeReg(REG_MODE0, 0x02);
+    // MODE0: per datasheet Table 9-38, CHOP is bits[5:4] (not [2:1] as an earlier
+    // comment here claimed) — chop was never actually enabled by 0x02, which just
+    // set DELAY[3:0]=0010 (17us). Leave chop off (0x00): plain conversions, no delay.
+    _writeReg(REG_MODE0, 0x00);
+
+    // MODE1: FILTER[2:0] bits[7:5] — this register was never written before, so it
+    // sat at its POR default (0x80 = FIR mode). FIR only supports 2.5/5/10/20 SPS
+    // (datasheet 9.3.10.2), but MODE2.DR is set to 400/7200 SPS elsewhere in this
+    // driver — an unsupported FIR+high-rate combination, which is undefined behavior
+    // and the likely real cause of the erratic DRDY timing chased this whole session.
+    // Sinc1 (000) supports the full 2.5-38400 SPS range used here.
+    _writeReg(REG_MODE1, 0x00);
 
     // MODE2: DR_7200, GAIN_32 (load cell default)
     _writeReg(REG_MODE2, (uint8_t)((DR_7200 << 4) | GAIN_32));
