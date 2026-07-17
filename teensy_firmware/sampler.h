@@ -52,10 +52,12 @@ public:
     bool isLocked() const { return _locked; }
 
     // Blocking, one-shot thermistor read: stops the ADC, switches to
-    // CH_THERMISTOR, settles, averages N samples with a generous timeout,
-    // switches back to CH_LOADCELL, settles, and resumes. Takes ~450 ms.
+    // CH_THERMISTOR (also changes PGA gain 32→1), averages 5 samples with a
+    // generous DRDY timeout, switches back to CH_LOADCELL, settles briefly,
+    // and resumes. No settle delay before reading — trades a little accuracy
+    // (first sample(s) may land mid-settle) for speed; takes ~10-15 ms typical.
     // Do NOT call during STATE_FIRING — returns ok=false if locked.
-    // Call at THERMISTOR_POLL_INTERVAL_MS cadence from loop().
+    // Call at THERMISTOR_POLL_INTERVAL_MS cadence (measured from completion) from loop().
     ThermistorSample readThermistorOnce();
 
 private:

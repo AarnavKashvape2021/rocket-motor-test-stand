@@ -193,17 +193,17 @@ ThermistorSample Sampler::readThermistorOnce() {
     ThermistorSample result = {NAN, 0, false};
     if (_locked) return result;  // never interrupt burst capture during FIRING
 
+    // No settle delay before reading — first read(s) below may land mid-settle
+    // after the GAIN_32→GAIN_1 switch and be slightly inaccurate (accepted
+    // tradeoff for speed; averaging over 5 reads dilutes a single bad sample).
     _adc.stopContinuous();
-    delay(20);
-    _adc.setChannel(CH_THERMISTOR);
-    delay(20);
+    delay(2);
+    _adc.setChannel(CH_THERMISTOR);  // also switches PGA gain 32→1 for correct full-scale range
+    delay(2);
     _adc.startContinuous();
-    delay(200);  // settle after gain/mux change (GAIN_32 → GAIN_1)
 
-    // Same generous per-read margin used for LC taring — this channel switch
-    // needs real settling time and isn't on the fast/burst-mode DRDY budget.
-    const uint16_t  N          = 50;
-    const uint32_t  TIMEOUT_MS = 50;
+    const uint16_t  N          = 5;
+    const uint32_t  TIMEOUT_MS = 50;  // proven DRDY margin from taring, not an accuracy settle
     int64_t  total = 0;
     uint16_t ok    = 0;
     for (uint16_t i = 0; i < N; i++) {
@@ -212,11 +212,11 @@ ThermistorSample Sampler::readThermistorOnce() {
     }
 
     _adc.stopContinuous();
-    delay(20);
-    _adc.setChannel(CH_LOADCELL);
-    delay(20);
+    delay(2);
+    _adc.setChannel(CH_LOADCELL);  // switches PGA gain back 1→32
+    delay(2);
     _adc.startContinuous();
-    delay(200);  // settle back before resuming fast LC sampling
+    delay(30);  // settle before resuming continuous LC sampling — LC data integrity matters more than speed here
 
     if (ok == 0) return result;
     int32_t raw = (int32_t)(total / (int64_t)ok);

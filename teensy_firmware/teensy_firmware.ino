@@ -155,10 +155,13 @@ void loop() {
     }
 
     // NTC thermistor at 1 Hz — never during FIRING (readThermistorOnce() blocks
-    // ~450 ms switching MUX/gain, which would corrupt the burst capture).
+    // and fully pauses LC sampling while switching MUX/gain, which would
+    // corrupt the burst capture). lastThermistorMs is set AFTER the call
+    // returns, not before, so THERMISTOR_POLL_INTERVAL_MS is the guaranteed
+    // LC-only gap between polls rather than being absorbed by the call itself.
     if (sm->state != STATE_FIRING && now - lastThermistorMs >= THERMISTOR_POLL_INTERVAL_MS) {
-        lastThermistorMs = now;
         ThermistorSample ts = sampler.readThermistorOnce();
+        lastThermistorMs = millis();
         if (ts.ok) {
             thermals.updateThermistor(ts.tempC);
             SampleRecord trec;

@@ -294,9 +294,10 @@ constexpr float    THERM_BETA       = 3950.0f;
 constexpr uint16_t THERMAL_INTERVAL_MS = 250;  // 4 Hz — MLX90614 (I2C, cheap to poll)
 
 // NTC thermistor is on the ADS1262 (shared with load cell). Reading it requires
-// a MUX+gain switch (GAIN_32 → GAIN_1) that needs real settling time, so it is
-// polled explicitly at a slow cadence instead of rotated in every ADC sample —
-// see Sampler::readThermistorOnce(). Thermistor changes slowly; 1 Hz is plenty.
+// a MUX+gain switch (GAIN_32 → GAIN_1) that fully pauses LC sampling for the
+// duration of the call — see Sampler::readThermistorOnce(). This interval is
+// measured from the END of one poll to the START of the next (see loop() in
+// teensy_firmware.ino), so it's the guaranteed LC-only gap between polls.
 constexpr uint32_t THERMISTOR_POLL_INTERVAL_MS = 1000;
 
 // ── Desktop App constants (for reference) ─────────────────────────────────
