@@ -75,8 +75,15 @@ void ADS1262::configure() {
     // Sinc1 (000) supports the full 2.5-38400 SPS range used here.
     _writeReg(REG_MODE1, 0x00);
 
-    // MODE2: DR_7200, GAIN_32 (load cell default)
-    _writeReg(REG_MODE2, (uint8_t)((DR_7200 << 4) | GAIN_32));
+    // MODE2: per datasheet Table 9-40, bit7=BYPASS, bits[6:4]=GAIN[2:0], bits[3:0]=DR[3:0]
+    // — the reverse of what this file previously assumed. (DR<<4)|GAIN put DR_7200's
+    // 0x0C in the BYPASS+GAIN field (setting BYPASS=1, bypassing the PGA entirely) and
+    // GAIN_32's 0x05 in the DR field (meaning "50 SPS", not 7200) — the real, verified
+    // root cause of the erratic DRDY timing chased this whole session: the ADC was
+    // genuinely, correctly running at 50 SPS the entire time, just not the 7200 SPS
+    // every constant and comment in this codebase assumed. GAIN_32, GAIN_1 etc. are
+    // 3-bit codes (0-5) so they never set the BYPASS bit when placed in bits[6:4].
+    _writeReg(REG_MODE2, (uint8_t)((GAIN_32 << 4) | DR_7200));
 
     // INPMUX: AIN0(+)/AIN2(−) differential
     _writeReg(REG_INPMUX, (uint8_t)((LOADCELL_MUXP << 4) | LOADCELL_MUXN));
@@ -160,17 +167,18 @@ AdcSample ADS1262::readData(uint32_t timeoutMs) {
 }
 
 void ADS1262::setChannel(uint8_t ch) {
+    // MODE2 field order is (GAIN << 4) | DR — see the comment in configure().
     if (ch == CH_LOADCELL) {
         _writeReg(REG_INPMUX, (uint8_t)((LOADCELL_MUXP << 4) | LOADCELL_MUXN));
-        _writeReg(REG_MODE2, (uint8_t)((DR_7200 << 4) | GAIN_32));
+        _writeReg(REG_MODE2, (uint8_t)((GAIN_32 << 4) | DR_7200));
         _writeReg(REG_REFMUX, LOADCELL_REFMUX);
     } else if (ch == CH_STRAIN) {
         _writeReg(REG_INPMUX, (uint8_t)((STRAIN_MUXP << 4) | STRAIN_MUXN));
-        _writeReg(REG_MODE2, (uint8_t)((DR_7200 << 4) | STRAIN_GAIN_CODE));
+        _writeReg(REG_MODE2, (uint8_t)((STRAIN_GAIN_CODE << 4) | DR_7200));
         _writeReg(REG_REFMUX, STRAIN_REFMUX);
     } else {  // CH_THERMISTOR
         _writeReg(REG_INPMUX, (uint8_t)((THERM_MUXP << 4) | THERM_MUXN));
-        _writeReg(REG_MODE2, (uint8_t)((DR_7200 << 4) | THERM_GAIN_CODE));
+        _writeReg(REG_MODE2, (uint8_t)((THERM_GAIN_CODE << 4) | DR_7200));
         _writeReg(REG_REFMUX, THERM_REFMUX);
     }
     _currentChannel = ch;
@@ -187,7 +195,8 @@ void ADS1262::setDataRate(uint8_t spsCode) {
     if      (_currentChannel == CH_LOADCELL)   gain = GAIN_32;
     else if (_currentChannel == CH_STRAIN)     gain = STRAIN_GAIN_CODE;
     else                                        gain = THERM_GAIN_CODE;
-    _writeReg(REG_MODE2, (uint8_t)((drCode << 4) | gain));
+    // MODE2 field order is (GAIN << 4) | DR — see the comment in configure().
+    _writeReg(REG_MODE2, (uint8_t)((gain << 4) | drCode));
 }
 
 float ADS1262::countsToVolts(int32_t counts) const {
