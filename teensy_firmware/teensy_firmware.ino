@@ -123,6 +123,7 @@ void loop() {
     static uint32_t lastThermalMs       = 0;
     static uint32_t lastThermistorMs    = 0;
     static uint16_t postburnDecimate    = 0;
+    static uint32_t lcErrCount          = 0;  // diagnostic: LC reads that came back zeroed (readData() timeout)
 
     // Service DRDY — time-critical, handled first
     if (drdy_ready) {
@@ -134,6 +135,11 @@ void loop() {
 
     SampleRecord rec;
     while (popSample(rec)) {
+        // Heuristic: on a readData() timeout, tick() zeroes raw/status/filtered together —
+        // real LC data essentially never lands on that exact combination.
+        if (rec.channel == CH_LOADCELL && rec.raw == 0 && rec.status == 0) {
+            lcErrCount++;
+        }
         if (sm->state == STATE_POSTBURN) {
             // Decimate post-burn to ~200 SPS/channel — still detailed enough for graphs
             if (++postburnDecimate >= POSTBURN_DECIMATE) {
@@ -213,8 +219,11 @@ void loop() {
         Serial.print("[ARROW] alive — state=");
         Serial.print(sm->state);
         Serial.print("  drdy/5s=");
-        Serial.println(drdyCount);
+        Serial.print(drdyCount);
+        Serial.print("  lcErr/5s=");
+        Serial.println(lcErrCount);
         drdyCount   = 0;
+        lcErrCount  = 0;
         lastDebugMs = now;
     }
 

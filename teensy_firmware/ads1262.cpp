@@ -117,6 +117,12 @@ AdcSample ADS1262::readData(uint32_t timeoutMs) {
             delay(10);
             configure();
             startContinuous();  // must restart after reset — configure() leaves ADC stopped
+            // A full reset is a bigger disturbance than a simple gain/mux switch, which
+            // elsewhere needed up to 50ms to settle. Without a comparable settle here, the
+            // very next readData() call can time out too, cascading into a reset loop that
+            // never recovers on its own until something else (e.g. a longer external delay)
+            // breaks it.
+            delay(30);
             result.error = true;
             return result;
         }
