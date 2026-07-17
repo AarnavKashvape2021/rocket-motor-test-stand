@@ -3,7 +3,7 @@
 ADS1262::ADS1262(uint8_t spiId, uint8_t csPin, uint8_t startPin,
                  uint8_t resetPin, uint8_t drdyPin)
     : _cs(csPin), _start(startPin), _reset(resetPin), _drdy(drdyPin),
-      _currentChannel(CH_LOADCELL), _consecutiveTimeouts(0)
+      _currentChannel(CH_LOADCELL), _consecutiveTimeouts(0), _resetCount(0)
 {
     (void)spiId;
 }
@@ -117,6 +117,7 @@ AdcSample ADS1262::readData(uint32_t timeoutMs) {
             if (_consecutiveTimeouts >= RESET_AFTER_N_TIMEOUTS) {
                 // Genuine hang, not jitter — the ADC hasn't recovered on its own
                 // over several consecutive misses. Force it back to a known state.
+                _resetCount++;
                 hardwareReset();
                 delay(10);
                 configure();

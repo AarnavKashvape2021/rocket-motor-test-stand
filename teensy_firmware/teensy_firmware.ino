@@ -221,7 +221,9 @@ void loop() {
         Serial.print("  drdy/5s=");
         Serial.print(drdyCount);
         Serial.print("  lcErr/5s=");
-        Serial.println(lcErrCount);
+        Serial.print(lcErrCount);
+        Serial.print("  fullReset/5s=");
+        Serial.println(adc.consumeResetCount());
         drdyCount   = 0;
         lcErrCount  = 0;
         lastDebugMs = now;

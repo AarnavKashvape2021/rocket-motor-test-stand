@@ -54,10 +54,19 @@ public:
 
     uint8_t currentChannel() const { return _currentChannel; }
 
+    // Diagnostic: read any register back directly (e.g. REG_MODE2 to verify
+    // the configured data rate/gain actually took effect on the chip).
+    uint8_t readReg(uint8_t reg) { return _readReg(reg); }
+
+    // Diagnostic: number of times readData() escalated to a full hardwareReset()
+    // (RESET_AFTER_N_TIMEOUTS consecutive misses) since the last call. Clears on read.
+    uint32_t consumeResetCount() { uint32_t n = _resetCount; _resetCount = 0; return n; }
+
 private:
-    uint8_t _cs, _start, _reset, _drdy;
-    uint8_t _currentChannel;
-    uint8_t _consecutiveTimeouts;
+    uint8_t  _cs, _start, _reset, _drdy;
+    uint8_t  _currentChannel;
+    uint8_t  _consecutiveTimeouts;
+    uint32_t _resetCount;
 
     void    _writeReg(uint8_t reg, uint8_t value);
     uint8_t _readReg(uint8_t reg);

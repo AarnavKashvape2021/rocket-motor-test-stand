@@ -51,6 +51,12 @@ void Sampler::begin() {
 
     _adc.setChannel(CH_LOADCELL);
     _adc.setDataRate(2);
+
+    uint8_t mode2 = _adc.readReg(REG_MODE2);
+    uint8_t expectMode2 = (uint8_t)((DR_7200 << 4) | GAIN_32);
+    Serial.print("[ADC] MODE2 readback: 0x"); Serial.print(mode2, HEX);
+    Serial.print(" (expect 0x"); Serial.print(expectMode2, HEX); Serial.println(")");
+
     Serial.println("[ADC] ready at 7200 SPS, 2 channels: LC + THERM (~3600 SPS each)");
 }
 
