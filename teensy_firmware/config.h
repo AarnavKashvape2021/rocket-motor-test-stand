@@ -206,6 +206,7 @@ constexpr uint8_t GAIN_32 = 0x05;
 
 // ── ADS1262 INTERFACE register values ─────────────────────────────────────
 constexpr uint8_t INTERFACE_CRC_DISABLED    = 0x00;
+constexpr uint8_t INTERFACE_STATUS_ONLY     = 0x08;  // STATUS byte, no CRC (use this)
 constexpr uint8_t INTERFACE_CRC_ENABLED     = 0x04;
 constexpr uint8_t INTERFACE_STATUS_AND_CRC  = 0x0C;
 

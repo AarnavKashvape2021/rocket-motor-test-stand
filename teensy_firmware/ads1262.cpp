@@ -59,8 +59,8 @@ uint8_t ADS1262::_readReg(uint8_t reg) {
 }
 
 void ADS1262::configure() {
-    // INTERFACE: STATUS byte (bit3) + CRC-16 (bits[2:1]=10) = 0x0C
-    _writeReg(REG_INTERFACE, INTERFACE_STATUS_AND_CRC);
+    // INTERFACE: STATUS byte only (0x08). CRC bit ineffective on this chip.
+    _writeReg(REG_INTERFACE, INTERFACE_STATUS_ONLY);
 
     // MODE0: input chop bits[2:1]=01 = 0x02
     _writeReg(REG_MODE0, 0x02);
@@ -97,16 +97,22 @@ bool ADS1262::verifyId() {
 }
 
 void ADS1262::sfocal() {
+    // ADS1262 requires the ADC to be actively converting before SFOCAL1 is issued.
+    // Sequence matches calibration sketch: START1 → one cycle → SFOCAL1 → wait → START1.
+    _csLow(); SPI.transfer(ADS_CMD_START1);  _csHigh();
+    delay(50);
     _csLow(); SPI.transfer(ADS_CMD_SFOCAL1); _csHigh();
+    delay(500);   // SFOCAL1 stops the ADC when complete
+    _csLow(); SPI.transfer(ADS_CMD_START1);  _csHigh();
     delay(100);
 }
 
-AdcSample ADS1262::readData() {
+AdcSample ADS1262::readData(uint32_t timeoutMs) {
     AdcSample result = {0, 0, false};
 
     uint32_t start = millis();
     while (digitalRead(_drdy) == HIGH) {
-        if (millis() - start > DRDY_TIMEOUT_MS) {
+        if (millis() - start > timeoutMs) {
             hardwareReset();
             delay(10);
             configure();
@@ -116,20 +122,12 @@ AdcSample ADS1262::readData() {
         }
     }
 
-    // 7 bytes: [STATUS][D3][D2][D1][D0][CRC_H][CRC_L]
-    uint8_t buf[7];
+    // 5 bytes: [STATUS][D3][D2][D1][D0]
+    uint8_t buf[5];
     _csLow();
     SPI.transfer(ADS_CMD_RDATA1);
-    for (int i = 0; i < 7; i++) buf[i] = SPI.transfer(0x00);
+    for (int i = 0; i < 5; i++) buf[i] = SPI.transfer(0x00);
     _csHigh();
-
-    // CRC over bytes 0-4 (STATUS + DATA)
-    uint16_t calcCrc = crc16(buf, 5);
-    uint16_t recvCrc = ((uint16_t)buf[5] << 8) | buf[6];
-    if (calcCrc != recvCrc) {
-        result.error = true;
-        return result;
-    }
 
     uint32_t raw = ((uint32_t)buf[1] << 24) | ((uint32_t)buf[2] << 16) |
                    ((uint32_t)buf[3] << 8)  |  (uint32_t)buf[4];

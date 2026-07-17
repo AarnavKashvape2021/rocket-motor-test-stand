@@ -3,10 +3,10 @@
 #include <math.h>
 
 // IIR alpha = 2π·fc / (2π·fc + fs_per_channel)
-// fs_per_channel ≈ 2400 SPS (7200 / 3 channels)
+// fs_per_channel ≈ 3600 SPS (7200 / 2 active channels: LC + THERM)
 static constexpr float IIR_ALPHA[3] = {
-    2.0f * 3.14159265f * LOADCELL_LPF_HZ / (2.0f * 3.14159265f * LOADCELL_LPF_HZ + 2400.0f),
-    2.0f * 3.14159265f * STRAIN_LPF_HZ   / (2.0f * 3.14159265f * STRAIN_LPF_HZ   + 2400.0f),
+    2.0f * 3.14159265f * LOADCELL_LPF_HZ / (2.0f * 3.14159265f * LOADCELL_LPF_HZ + 3600.0f),
+    0.0f,  // CH_STRAIN: bypassed (broken wires)
     0.0f,  // CH_THERMISTOR: no IIR — temperature computed directly in tick()
 };
 
@@ -45,34 +45,77 @@ void Sampler::begin() {
     Serial.println("[ADC] startContinuous");
     _adc.startContinuous();
 
-    Serial.println("[ADC] collecting zero samples (ch0 + ch1)...");
+    Serial.println("[ADC] taring load cell (iterative — zeroes whatever load is present)...");
     _collectZeroSamples();
-    Serial.print("[ADC] offsets: ch0="); Serial.print(_offset[0]);
-    Serial.print("  ch1="); Serial.println(_offset[1]);
+    Serial.print("[ADC] LC zero offset: "); Serial.println(_offset[CH_LOADCELL]);
 
     _adc.setChannel(CH_LOADCELL);
     _adc.setDataRate(2);
-    Serial.println("[ADC] ready at 7200 SPS, 3 channels (~2400 SPS each)");
+    Serial.println("[ADC] ready at 7200 SPS, 2 channels: LC + THERM (~3600 SPS each)");
 }
 
 void Sampler::_collectZeroSamples() {
-    // Only zero-calibrate force/pressure channels; thermistor is ratiometric
-    for (uint8_t ch = 0; ch < 2; ch++) {
-        _adc.setChannel(ch);
-        _adc.setDataRate(0);  // 400 SPS
-        delay(500);
-        int64_t total = 0; int count = 0;
-        for (int i = 0; i < ZERO_SAMPLE_COUNT; i++) {
-            AdcSample s = _adc.readData();
-            if (!s.error) { total += s.raw; count++; }
+    // Iterative LC tare: repeat until two consecutive readings agree within ±0.5%.
+    // Tares whatever is on the load cell — no need to remove mass first.
+    // CH_STRAIN skipped (wires broken).
+    const float   STABLE_PERCENT = 0.5f;  // convergence threshold: ±0.5%
+    const uint8_t MAX_ITER       = 10;
+
+    _adc.stopContinuous();
+    delay(100);
+    _adc.setChannel(CH_LOADCELL);
+    _adc.setDataRate(0);  // 400 SPS — slower, more stable for zero calibration
+    delay(100);
+    _adc.startContinuous();
+    delay(2000);  // Full settle time per ADS1262 datasheet + channel switch transient
+
+    // Chop mode (MODE0=0x02) roughly halves the effective DRDY rate, so the true
+    // period at 400 SPS is ~5 ms — right at DRDY_TIMEOUT_MS's default. Use a
+    // generous explicit timeout here (~4x margin) instead of the tight burst-mode default.
+    const uint32_t TARE_DRDY_TIMEOUT_MS = 20;
+
+    int32_t prev = 0;
+    for (uint8_t iter = 0; iter < MAX_ITER; iter++) {
+        int64_t  total = 0;
+        uint16_t ok = 0, err = 0;
+        for (uint16_t i = 0; i < ZERO_SAMPLE_COUNT; i++) {
+            AdcSample s = _adc.readData(TARE_DRDY_TIMEOUT_MS);
+            if (!s.error) { total += s.raw; ok++; }
+            else err++;
         }
-        _offset[ch] = (count > 0) ? (int32_t)(total / count) : 0;
-        // Pre-warm filters
-        for (int i = 0; i < ZERO_SAMPLE_COUNT; i++) {
-            _medianFilter(ch, 0.0f);
-            _iirFilter(ch, 0.0f);
+        int32_t z     = (ok > 0) ? (int32_t)(total / (int64_t)ok) : 0;
+        int32_t delta = (z > prev) ? (z - prev) : (prev - z);
+
+        Serial.print("[ADC] tare "); Serial.print(iter + 1);
+        Serial.print("/"); Serial.print(MAX_ITER);
+        Serial.print(": zero="); Serial.print(z);
+        Serial.print("  delta="); Serial.print(delta);
+        Serial.print("  ok="); Serial.print(ok);
+        Serial.print("  err="); Serial.println(err);
+
+        _offset[CH_LOADCELL] = z;
+
+        if (iter > 0) {
+            int32_t threshold = (int32_t)(abs(z) * STABLE_PERCENT / 100.0f);
+            if (delta <= threshold) {
+                Serial.print("[ADC] tare stable (");
+                Serial.print(STABLE_PERCENT, 1);
+                Serial.println("% convergence)");
+                break;
+            }
         }
+        prev = z;
+        delay(100);
     }
+
+    // Pre-warm LC filters
+    for (int i = 0; i < ZERO_SAMPLE_COUNT; i++) {
+        _medianFilter(CH_LOADCELL, 0.0f);
+        _iirFilter(CH_LOADCELL, 0.0f);
+    }
+
+    // Restore to 7200 SPS for normal operation
+    _adc.setDataRate(2);
 }
 
 SampleRecord Sampler::tick() {
@@ -87,10 +130,9 @@ SampleRecord Sampler::tick() {
         }
         // else: single-channel lock — MUX stays put
     } else {
-        // Advance MUX: LOADCELL → STRAIN → THERMISTOR → LOADCELL
-        if      (ch == CH_LOADCELL)   _adc.setChannel(CH_STRAIN);
-        else if (ch == CH_STRAIN)     _adc.setChannel(CH_THERMISTOR);
-        else                          _adc.setChannel(CH_LOADCELL);
+        // 2-channel rotation: LOADCELL ↔ THERMISTOR (CH_STRAIN bypassed — broken wires)
+        if (ch == CH_LOADCELL) _adc.setChannel(CH_THERMISTOR);
+        else                   _adc.setChannel(CH_LOADCELL);
     }
 
     SampleRecord rec;
@@ -132,14 +174,9 @@ SampleRecord Sampler::tick() {
 
     float iirOut = _iirFilter(ch, medOut);
 
-    if (ch == CH_STRAIN) {
-        rec.filtered  = iirOut * STRAIN_COUNTS_TO_PA;
-        rec.clip_flag = false;
-    } else {
-        bool clipped  = false;
-        rec.filtered  = _clip(ch, iirOut, clipped);
-        rec.clip_flag = clipped;
-    }
+    bool clipped  = false;
+    rec.filtered  = _clip(ch, iirOut, clipped);
+    rec.clip_flag = clipped;
     return rec;
 }
 

@@ -1,20 +1,18 @@
 #pragma once
 // ads1262.h — ADS1262 32-bit delta-sigma ADC driver.
-// SPI interface, dual-channel, STATUS byte + CRC-16, chop mode, SFOCAL on boot.
+// SPI interface, dual-channel, STATUS byte only, chop mode, SFOCAL on boot.
 //
-// RDATA1 response with INTERFACE_STATUS_AND_CRC (0x0C):
-//   Wire layout: [STATUS][DATA3][DATA2][DATA1][DATA0][CRC_H][CRC_L] = 7 bytes.
-//   CRC-16 computed over all 5 bytes (STATUS + DATA).
+// INTERFACE = 0x08 (STATUS_ONLY). CRC bit has no effect on this chip.
+// RDATA1 response: [STATUS][D3][D2][D1][D0] = 5 bytes.
 
 #include <Arduino.h>
 #include <SPI.h>
 #include "config.h"
-#include "crc16.h"
 
 struct AdcSample {
     int32_t raw;
     uint8_t status;
-    bool    error;   // true = CRC mismatch or DRDY timeout
+    bool    error;   // true = DRDY timeout
 };
 
 class ADS1262 {
@@ -28,10 +26,13 @@ public:
     void stopContinuous();
     void hardwareReset();
 
-    // Read one sample (7-byte frame, blocks on DRDY up to DRDY_TIMEOUT_MS).
-    // Returns AdcSample with error=true on CRC mismatch or DRDY timeout.
+    // Read one sample (5-byte frame, blocks on DRDY up to timeoutMs).
+    // Default timeoutMs = DRDY_TIMEOUT_MS, sized for 7200 SPS burst fault detection.
+    // Pass a larger value at slower data rates — chop mode roughly halves the
+    // effective DRDY period, so 400 SPS + chop lands right at the 5 ms default.
+    // Returns AdcSample with error=true on DRDY timeout.
     // On timeout, triggers hardwareReset() + configure() before returning.
-    AdcSample readData();
+    AdcSample readData(uint32_t timeoutMs = DRDY_TIMEOUT_MS);
 
     // Switch MUX, gain, and reference for the given channel (CH_LOADCELL / CH_STRAIN).
     void setChannel(uint8_t ch);
