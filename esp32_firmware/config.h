@@ -274,14 +274,26 @@ constexpr uint8_t GAIN_32 = 0x05;
 constexpr uint8_t LOADCELL_GAIN_CODE = GAIN_32;
 
 // -- ADS1262 STATUS byte bits ----------------------------------------------
-// First byte of every RDATA1 frame (INTERFACE = STATUS_ONLY). Datasheet 9.5.1.2.
+// First byte of every RDATA1 frame (INTERFACE = STATUS_ONLY). Datasheet SBAS661C
+// section 9.4.7.3.1 "Status Byte", Table 9-18 / Figure 9-45. Verified against the
+// literal datasheet text, not from memory — see the throughput_test.ino header for
+// why that mattered here.
 //
 // NOTE: the Teensy build masked (status & 0x30) as "PGA clip". Those two bits are
 // EXTCLK and REF_ALM — not the PGA alarms, which live at bits 3:1. That build's own
 // separate EXTCLK diagnostic used 0x20, which is what makes the layout unambiguous.
 // The masks below are the datasheet ones.
-constexpr uint8_t STATUS_ADC2     = 0x80;  // ADC2 data available
-constexpr uint8_t STATUS_ADC1     = 0x40;  // ADC1 data available
+constexpr uint8_t STATUS_ADC2     = 0x80;  // ADC2 data new since the last ADC2 read
+constexpr uint8_t STATUS_ADC1     = 0x40;  // ADC1 data new since the last ADC1 read —
+// !! NOT a "conversion complete" flag when reads are DRDY-gated, which is how this
+// firmware always reads. Datasheet 9.4.6 documents this bit as a SOFTWARE-POLLING
+// ALTERNATIVE to DRDY, for callers who read back-to-back with no gating at all and
+// need to detect whether they outran the ADC. Bench-testing this bit alongside DRDY
+// gating showed it reads 0 on ~99% of reads even at a verified, correct 100.6% of
+// nominal SPS with zero drops — i.e. it is not meaningful evidence of a stale or
+// duplicate sample in this firmware's access pattern. Do not wire safety or data-
+// quality logic to STATUS_ADC1; use the PGA/REF alarm bits below instead, which
+// datasheet 9.3.7-9.3.8 confirm are valid regardless of read method.
 constexpr uint8_t STATUS_EXTCLK   = 0x20;  // ADC believes it is on an external clock
 constexpr uint8_t STATUS_REF_ALM  = 0x10;  // reference voltage below ~0.4 V
 constexpr uint8_t STATUS_PGAL_ALM = 0x08;  // PGA output low alarm

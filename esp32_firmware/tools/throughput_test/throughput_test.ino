@@ -37,6 +37,34 @@
 //                  what esp32_firmware itself does.
 //
 // Run both. The difference in achieved SPS is the measurement.
+//
+// ==============================================================================
+// A CORRECTION, LOGGED HERE SO IT DOESN'T GET RE-DISCOVERED THE HARD WAY
+// ==============================================================================
+// An earlier version of this test used STATUS byte bit 6 (the "ADC1 data new since
+// last read" flag) to detect duplicate/stale reads, on the theory that a ringing
+// DRDY line in ISR mode could fire the read path twice for one conversion. On a real
+// board this reported ~99% of reads as "not new" even while the achieved rate sat at
+// 100.6% of the 38400 SPS nominal with zero drops and zero timeouts — which is not
+// possible if that many reads were genuinely stale. The two facts contradict each
+// other, so the flag, not the hardware, was wrong.
+//
+// The datasheet (SBAS661C 9.4.6, "Conversion Data Software Polling") explains why:
+// this bit is documented as an ALTERNATIVE to DRDY for callers who read back-to-back
+// with no gating at all, so they can tell whether they outran the ADC. It says
+// nothing about its value when reads ARE DRDY-gated, which is what both modes here
+// do. Empirically it reads 0 on nearly every DRDY-gated read regardless of whether
+// the data is actually fresh, which makes it useless for this firmware's access
+// pattern. It has been removed from the pass/fail logic below. See the matching note
+// on STATUS_ADC1 in esp32_firmware/config.h.
+//
+// Ringing-induced duplicates in ISR mode are now inferred instead from two things
+// that ARE valid regardless of read method: spuriousWakes (task woke but DRDY had
+// already gone back high — a directly-observed pin condition) and possibleDupValue
+// (two consecutive raw conversions came back byte-identical, which real analog noise
+// makes unlikely unless the input is railed — check the PGA/REF alarm bits before
+// trusting this one, since a floating or disconnected input railing is a far more
+// common cause of repeated values than a ringing line).
 
 #include <SPI.h>
 #include <SD.h>
@@ -107,7 +135,13 @@ static volatile bool     isRecording = false;
 static volatile uint32_t totalSamplesCaptured = 0;
 static volatile uint32_t partialSamples  = 0;  // left in the unshipped buffer at stop
 static volatile uint32_t droppedSamples  = 0;  // no empty buffer was available
-static volatile uint32_t duplicateReads  = 0;  // STATUS said the data was not new
+static volatile uint32_t staleFlagCount  = 0;  // STATUS ADC1 bit was 0 — see the header
+                                                // note; NOT reliable evidence of a
+                                                // duplicate under DRDY gating, kept only
+                                                // as a raw curiosity, never for pass/fail.
+static volatile uint32_t possibleDupValue = 0; // consecutive raw samples were byte-
+                                                // identical — weak duplicate evidence,
+                                                // cross-check against the alarm bits
 static volatile uint32_t spuriousWakes   = 0;  // woke with DRDY high (ISR mode only)
 static volatile uint32_t drdyTimeouts    = 0;
 static volatile uint8_t  statusOr        = 0;  // sticky OR of every STATUS byte
@@ -163,6 +197,8 @@ static void adcTask(void*) {
 
     DataBuffer* currentBuffer = nullptr;
     int index = 0;
+    uint8_t  prevData[4] = {0, 0, 0, 0};
+    bool     havePrev = false;
 
     for (;;) {
         if (!isRecording) {
@@ -207,11 +243,25 @@ static void adcTask(void*) {
         SPI.transferBytes(tx, rx, 6);
         csHigh();
 
-        // STATUS bit 6 is the ADC1 "data is new" flag. Clear means this read returned
-        // the previous conversion again — a definitive duplicate, which is far stronger
-        // evidence than inferring one from a pin level after the fact.
-        if ((rx[1] & 0x40) == 0) duplicateReads = duplicateReads + 1;
+        // rx[1] bit 6 ("ADC1 data new") is NOT used for duplicate detection — see the
+        // file header note and config.h's STATUS_ADC1 comment for why it reads 0 on
+        // almost every DRDY-gated read regardless of freshness. Tallied only as a raw
+        // curiosity so that fact stays visible rather than silently disappearing.
+        if ((rx[1] & 0x40) == 0) staleFlagCount = staleFlagCount + 1;
         statusOr = statusOr | rx[1];
+
+        // Weak duplicate signal that IS valid regardless of read method: two
+        // back-to-back conversions returning the exact same 32-bit code. Real analog
+        // noise makes this unlikely on a live signal; a railed/floating input makes it
+        // likely for entirely benign reasons, so cross-check against statusOr's PGA/REF
+        // alarm bits before reading this as evidence of anything.
+        if (havePrev &&
+            rx[2] == prevData[0] && rx[3] == prevData[1] &&
+            rx[4] == prevData[2] && rx[5] == prevData[3]) {
+            possibleDupValue = possibleDupValue + 1;
+        }
+        prevData[0] = rx[2]; prevData[1] = rx[3]; prevData[2] = rx[4]; prevData[3] = rx[5];
+        havePrev = true;
 
         currentBuffer->bytes[index++] = rx[2];
         currentBuffer->bytes[index++] = rx[3];
@@ -300,7 +350,7 @@ void loop() {
     if (!dataFile) { Serial.println("open failed"); delay(5000); return; }
 
     totalSamplesCaptured = 0;
-    partialSamples = 0; droppedSamples = 0; duplicateReads = 0;
+    partialSamples = 0; droppedSamples = 0; staleFlagCount = 0; possibleDupValue = 0;
     spuriousWakes = 0;  drdyTimeouts = 0;  maxWriteUs = 0; statusOr = 0;
 
     Serial.printf("Recording %d s...\n", RECORD_SECONDS);
@@ -345,9 +395,13 @@ void loop() {
     Serial.printf("held in RAM     : %lu (unshipped partial buffer)\n",
                   (unsigned long)partialSamples);
     Serial.printf("dropped (no buf): %lu\n", (unsigned long)droppedSamples);
-    Serial.printf("duplicate reads : %lu  (STATUS said data was not new)\n",
-                  (unsigned long)duplicateReads);
-    Serial.printf("spurious wakes  : %lu\n", (unsigned long)spuriousWakes);
+    Serial.printf("spurious wakes  : %lu  (ISR mode only)\n", (unsigned long)spuriousWakes);
+    Serial.printf("possible dups   : %lu  (consecutive identical raw values — weak signal,\n"
+                  "                         see 'STATUS sticky' below before trusting this)\n",
+                  (unsigned long)possibleDupValue);
+    Serial.printf("STATUS-not-new  : %lu  (NOT diagnostic under DRDY gating — see file header;\n"
+                  "                         printed only so the number doesn't vanish silently)\n",
+                  (unsigned long)staleFlagCount);
     Serial.printf("drdy timeouts   : %lu\n", (unsigned long)drdyTimeouts);
     Serial.printf("max SD write    : %lu us\n", (unsigned long)maxWriteUs);
     Serial.printf("STATUS sticky   : 0x%02X%s%s%s\n", statusOr,
@@ -366,22 +420,49 @@ void loop() {
     // The internal oscillator is 7.3728 MHz to a couple of percent, so a healthy part
     // can legitimately land anywhere in roughly 37.6k-39.2k SPS. The original +/-100 SPS
     // window flagged perfectly good boards as faulty.
-    if (droppedSamples == 0 && duplicateReads == 0 && capSPS > EXPECTED_SPS * 0.97f) {
-        Serial.println("PASS: full rate, no drops, no duplicates.");
-    } else if (duplicateReads > captured / 100) {
-        Serial.println("FAIL: significant duplicate reads — the same conversion is being");
-        Serial.println("      collected more than once. In ISR mode this is a ringing DRDY");
-        Serial.println("      line; try USE_ISR_MODE 0, which cannot duplicate by design.");
+    //
+    // possibleDupValue and STATUS alarms are reported as separate WARN lines, never as
+    // FAIL — both have common benign explanations (a railed/disconnected input repeats
+    // its output legitimately; see the file header) and neither is strong enough
+    // evidence on its own to fail a run that otherwise hit full rate with zero loss.
+    const bool rateOk = (capSPS > EXPECTED_SPS * 0.97f);
+
+    if (droppedSamples == 0 && spuriousWakes == 0 && rateOk) {
+        Serial.println("PASS: full rate, no drops, no spurious wakes.");
     } else if (droppedSamples > 0) {
         Serial.println("FAIL: buffers ran dry — the SD card could not keep up.");
         Serial.println("      Raise NUM_BUFFERS or lower SD_SPI_HZ for reliability.");
-    } else if (capSPS < EXPECTED_SPS * 0.97f) {
+    } else if (spuriousWakes > 0) {
+        Serial.println("FAIL: task woke with DRDY already high (ISR mode only) — the DRDY");
+        Serial.println("      line is likely ringing. Try USE_ISR_MODE 0, which polls the");
+        Serial.println("      pin level directly and cannot be fooled by extra edges.");
+    } else if (!rateOk) {
         Serial.println("FAIL: conversions are being missed in the read path, not lost to SD.");
         Serial.printf("      Budget is %.1f us/sample; you are averaging %.1f us.\n",
                       1e6f / EXPECTED_SPS, 1e6f / capSPS);
         Serial.println("      In ISR mode, confirm attachInterrupt() runs on core 0.");
     } else {
         Serial.println("NOTE: rate is above expectation — check MODE2 readback above.");
+    }
+
+    if (possibleDupValue > captured / 50) {
+        Serial.printf("WARN: %lu consecutive-identical-value reads (%.1f%% of captured).\n",
+                      (unsigned long)possibleDupValue, 100.0f * possibleDupValue / captured);
+        if (statusOr & 0x0E) {   // PGAL_ALM|PGAH_ALM|PGAD_ALM, datasheet Table 9-18
+            Serial.println("      PGA_ALM was also set — almost certainly a railed or");
+            Serial.println("      disconnected input repeating its output, not a real fault.");
+        } else {
+            Serial.println("      PGA alarms were NOT set, so railing doesn't explain this —");
+            Serial.println("      worth a closer look (e.g. capture raw values and inspect).");
+        }
+    }
+    if (statusOr & 0x10) {
+        Serial.println("WARN: REF_ALM fired at some point — reference dropped below ~0.4V.");
+        Serial.println("      Check the excitation/AVDD supply and REFMUX wiring.");
+    }
+    if (statusOr & 0x20) {
+        Serial.println("WARN: EXTCLK fired at some point — ADC believed it was on an external");
+        Serial.println("      clock. If none is wired, this may be noise on XTAL1/XTAL2.");
     }
 
     Serial.println("-----------------------------------\n");
