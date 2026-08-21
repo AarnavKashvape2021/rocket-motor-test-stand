@@ -1,0 +1,225 @@
+# ARROW — ESP32 firmware
+
+Standalone, button-triggered motor test stand firmware for an **ESP32 DevKit v1**
+(ESP32-WROOM-32). Ported from `teensy_firmware/`, with the strain gauges and thermal
+sensors removed: one load cell, one SD card, one button, two pyro channels.
+
+- **ADC:** ADS1262, differential pair on **AIN0(+) / AIN1(−)**, **PGA gain 32**,
+  **38400 SPS** (the part's maximum), sinc1 filter, ratiometric AVDD/AVSS reference.
+- **Build:** Arduino IDE or `arduino-cli`, board **DOIT ESP32 DEVKIT V1**
+  (`esp32:esp32:esp32doit-devkit-v1`), Arduino-ESP32 core 3.x.
+- **Dependencies:** none beyond the ESP32 core. `SPI`, `FS`, `SD`, and `Preferences`
+  all ship with it — nothing to install.
+
+```
+arduino-cli compile --fqbn esp32:esp32:esp32doit-devkit-v1 esp32_firmware
+arduino-cli upload  --fqbn esp32:esp32:esp32doit-devkit-v1 -p COM<N> esp32_firmware
+```
+
+Current build: 28% of flash, 25 KB static RAM, ~302 KB heap free.
+
+---
+
+## Wiring
+
+All pins live in `config.h` and nowhere else.
+
+### ADS1262 → ESP32 (VSPI)
+
+| ADS1262 | ESP32 silkscreen | GPIO |
+|---|---|---|
+| DRDY | D21 | 21 |
+| MISO / DOUT | D19 | 19 |
+| MOSI / DIN | D18 | 18 |
+| SCLK | D5 | 5 |
+| CS | TX2 | 17 |
+| START | RX2 | 16 |
+| RESET | D4 | 4 |
+
+### microSD → ESP32 (HSPI)
+
+| SD | ESP32 silkscreen | GPIO |
+|---|---|---|
+| MISO | D33 | 33 |
+| MOSI | **D26** | 26 |
+| SCK | D25 | 25 |
+| CS | D27 | 27 |
+
+> **SD MOSI:** the spec said *D29*, but **the ESP32 has no GPIO29** — it skips 20, 24,
+> and 28–31. GPIO26 is the header neighbour of SD_SCK (25) and SD_CS (27), so that is
+> what is configured. If your card is actually on a different pin, change
+> `SD_MOSI_PIN` in `config.h`.
+
+The two SPI buses are deliberately separate. A microSD card can stall for 100–250 ms
+during internal garbage collection; sharing a bus with the ADC would turn every one of
+those stalls into lost samples.
+
+### Control
+
+| Function | GPIO | Notes |
+|---|---|---|
+| Pyro ch1 gate | 12 | **strapping pin — see below** |
+| Pyro ch2 gate | 13 | fired simultaneously with ch1 |
+| Button | 15 | `INPUT_PULLUP`, active LOW, button to GND |
+| LED red / green / blue | 32 / 22 / 23 | **placeholder — set to your wiring** |
+| Buzzer | 14 | **placeholder — set to your wiring** |
+
+> **LED and buzzer pins are placeholders.** They are the free output-capable GPIOs left
+> after everything else, marked `TODO: confirm` in `config.h`. Change those four lines
+> and nothing else needs to move.
+
+### ⚠ Strapping pins — read before first power-up
+
+**GPIO12 (pyro ch1) is MTDI.** It must be LOW when the ESP32 releases reset, or the chip
+selects a 1.8 V flash supply and will not boot at all. The 10 kΩ gate pull-down holds it
+LOW, so the wiring as specified is safe — but **confirm that pull-down is actually
+populated**, and never fit a pull-*up* on this gate.
+
+**GPIO15 (button) is MTDO.** Holding the button through boot silences the ROM bootloader
+log on TX0. Harmless, but it explains a missing boot banner.
+
+GPIO16/17 are PSRAM pins on WROVER modules. The DevKit v1 is a plain WROOM-32 with no
+PSRAM, so they are free for ADS CS/START.
+
+---
+
+## Sequence
+
+```
+IDLE --press--> COUNTDOWN (25 s, red 2 Hz) --> WARNING (5 s, red solid + buzzer)
+     --> FIRING (7 s capture, 2 s MOSFET pulse) --> POSTBURN (20 s) --> IDLE
+```
+
+A second press during COUNTDOWN or WARNING cancels and returns to IDLE.
+
+---
+
+## What it writes to the card
+
+Files are numbered from a session counter kept in the ESP32's internal flash, so they
+increment across power cycles instead of colliding.
+
+| File | Contents |
+|---|---|
+| `ARROW_nnnn.csv` | `t_us,raw_counts,force_n,event` — decimated samples and state events |
+| `BURST_nnnn.bin` | the full-rate burn, as fixed 4096-byte binary frames |
+| `BURST_nnnn.json` | capture metadata: rate, gain, tare offset, N/count scale |
+
+The ADC free-runs at 38400 SPS in every state, but only `STATE_FIRING` streams every
+sample. Other states decimate into the CSV (100 SPS idle, 200 SPS post-burn) so an idle
+stand does not grind 154 kB/s into the card indefinitely.
+
+### Decoding a burst
+
+```
+python esp32_firmware/tools/decode_burst.py BURST_0001.bin
+```
+
+Produces `BURST_0001.csv` with `t_s,raw_counts,force_n`. It reads the sidecar `.json`
+automatically, falls back to `config.h` defaults if the sidecar is missing, and reports
+dropped frames, PGA clipping, and reference alarms on stderr.
+
+---
+
+## Why this is not just the Teensy sketch with the pins changed
+
+The Teensy held the entire 7 s burn in a 453 KB OCRAM buffer and wrote CSV afterwards.
+**The ESP32-WROOM-32 has ~320 KB of DRAM in total**, so that approach is not available,
+and three things had to change.
+
+**1. The burn streams to the card as it happens.** A 7 s capture at 38400 SPS with
+per-sample timestamps is 2.15 MB. Dropping the per-sample timestamp halves the byte
+rate: the ADS1262 free-runs off its own crystal, so sample *N*'s time is exactly
+recoverable from one timestamp per 1020-sample frame, and the frame stamp re-anchors
+the reconstruction so error cannot accumulate. That takes the stream from 307 kB/s to
+**154 kB/s**, comfortably inside what SPI SD sustains. Frames are exactly 4096 B so every
+write lands sector-aligned.
+
+**2. Internal flash is not usable as the burst buffer.** This was the original plan, and
+it does not work on this chip: an `esp_partition_write` disables the instruction cache
+and **halts the other core** for roughly 8 ms per 4 KB. At 307 kB/s that is ~600 ms of
+halt per second — most of the burn lost. The same hazard is why calibration and the
+session counter (which do write internal flash, via NVS) are touched only during
+`setup()`, never while the ADC task is running.
+
+**3. Three tasks across two cores.**
+
+| Core | Task | Prio | Role |
+|---|---|---|---|
+| 0 | `adcTask` | 21 | busy-polls DRDY, reads the ADS1262, packs frames |
+| 1 | `stateTask` | 5 | button, state machine, ignition timing, LEDs (2 ms tick) |
+| 1 | `sdTask` | 3 | drains the frame ring to the card; allowed to block |
+| 1 | `loop()` | 1 | 5 s serial heartbeat |
+
+A 128 KB lock-free ring sits between `adcTask` and `sdTask` and absorbs ~0.85 s of SD
+stall. `stateTask` sits deliberately **above** `sdTask`: a card stall must never delay
+the fire pulse or a cancel press.
+
+### Safety changes worth knowing about
+
+- **The fire pulse cutoff is hardware-timed.** The Teensy ended the pulse from a
+  `millis()` check in `loop()`. Here the authoritative cutoff is a one-shot `esp_timer`
+  whose callback preempts everything, because on this chip `loop()`'s core is shared
+  with SD writes that can block for a quarter second — which would have silently
+  extended a live ignition pulse. `ignition.update()` still polls as a backup.
+- **`ADC_TASK_PRIO` must stay below 22.** The `esp_timer` service task is priority 22 and
+  is pinned to core 0 by this core's sdkconfig — the same core as the ADC task, which
+  busy-polls and never blocks. At priority 24 it starved `esp_timer` outright and the
+  pyro cutoff above would never have fired. There is a `static_assert` guarding this.
+- **Idle-task watchdog monitoring is disabled** (`idle_core_mask = 0`), because core 0's
+  idle task is starved by design.
+
+### Two bugs corrected from the Teensy source
+
+- **PGA clip mask.** The Teensy masked `status & 0x30` as "PGA clip". Per the ADS1262
+  datasheet those bits are EXTCLK (5) and REF_ALM (4); the PGA alarms are bits 3:1
+  (`0x0E`). Its own separate EXTCLK diagnostic used `0x20`, which is what makes the
+  layout unambiguous. Fixed, with named constants in `config.h`, and the reference alarm
+  is now tracked separately — for a ratiometric bridge it invalidates readings wholesale
+  rather than merely clipping peaks.
+- **Countdown blink rate.** `leds.cpp` used `_blinkOn(1000, 500)` (1 Hz) under a comment
+  saying 2 Hz. Now actually 2 Hz.
+
+### Carried over deliberately
+
+- The ADS1262 register setup keeps the hard-won `MODE2 = (GAIN << 4) | DR` field order
+  and the `MODE1 = 0x00` sinc1 fix. Getting that backwards is what silently ran the
+  Teensy at 50 SPS with the PGA bypassed. `setup()` reads both registers back and warns
+  on mismatch.
+- The iterative boot tare (converges to ±0.1%, zeroes whatever load is present).
+- `calibration.h` keeps a `saveCalibration()` that nothing currently calls — the same
+  arrangement as the Teensy's `calibration.cpp`. It is the hook for a span calibration.
+
+### Deviation from the project SPI limit
+
+`CLAUDE.md` specifies SPI ≤ 2 MHz. **`ADS_SPI_BAUDRATE` is 4 MHz here**, because 2 MHz
+cannot serve 38400 SPS: one 6-byte RDATA1 frame is 48 bits, which at 2 MHz costs 24 µs
+against a 26 µs sample period — 92% bus occupancy with no margin for jitter. At 4 MHz
+the same frame costs 12 µs. The ADS1262 datasheet permits up to 8 MHz SCLK.
+
+---
+
+## Reading the heartbeat
+
+```
+[ARROW] state=0 sps=38400 drdyMiss=0 pgaClip=0 refAlm=0 ring=1/32 drop=0
+        sd=3kB/s maxWr=812us adcRst=0 raw=-4213 heap=168432
+```
+
+- `sps` — **actual** achieved rate, not the configured one. If this is not ~38400, the
+  ADC is not running where MODE2 says it is.
+- `ring` — current depth / capacity. Should sit near 0–2. Climbing means the card is
+  falling behind.
+- `drop` — frames lost because the ring filled. Should always be 0. If not, raise
+  `BURST_RING_FRAMES` or lower `SD_SPI_FREQ_HZ` for reliability.
+- `maxWr` — worst single SD write, in µs. This is the stall the ring had to absorb;
+  compare against the ring's ~850 ms budget.
+- `refAlm` — reference alarm count. Anything non-zero means the excitation supply is
+  sagging and force numbers are untrustworthy.
+
+## Not yet done
+
+- **Untested on hardware.** It compiles clean at `--warnings all` and the burst decoder
+  is verified against synthesized frames, but nothing here has been run on a real board,
+  a real card, or a real load cell.
+- No wireless. The desktop app's packet protocol is not implemented on this target.

@@ -1,0 +1,100 @@
+#pragma once
+// ads1262.h — ADS1262 32-bit delta-sigma ADC driver for ESP32.
+//
+// Single channel: load cell differential pair on AIN0(+)/AIN1(-), PGA gain 32,
+// 38400 SPS (the part's maximum), sinc1 filter, ratiometric AVDD/AVSS reference.
+//
+// INTERFACE = 0x08 (STATUS_ONLY). The CRC bit has no effect on this chip.
+// RDATA1 response: [STATUS][D3][D2][D1][D0] = 5 bytes, so the full frame including
+// the command byte is 6 bytes.
+//
+// TWO READ PATHS
+// --------------
+// readData()      Self-contained: opens an SPI transaction, waits for DRDY, reads,
+//                 closes. Used at boot for taring and register checks.
+// readStreaming() Assumes beginStream() has already opened and is HOLDING the SPI
+//                 transaction, and that DRDY is already low. Used by the core-0 ADC
+//                 task at 38400 SPS. Holding the transaction matters: arduino-esp32
+//                 routes transferBytes() to the no-lock variant while _inTransaction
+//                 is set, which removes a mutex take/give from every one of the
+//                 38400 samples per second.
+//
+// The two must never overlap — nothing else may touch the bus between beginStream()
+// and endStream().
+//
+// DRDY IS POLLED, NOT INTERRUPT-DRIVEN
+// ------------------------------------
+// The Teensy build used a FALLING-edge ISR to set a flag that loop() picked up. Here
+// the ADC task owns core 0 outright, so it polls DRDY directly: lower latency, no ISR
+// dispatch overhead at 38 kHz, and no flag-vs-loop race. Polling is self-synchronising
+// because DRDY returns HIGH on the first SCLK of the data read, so a wait-for-LOW then
+// read loop can never return the same conversion twice.
+
+#include <Arduino.h>
+#include <SPI.h>
+#include "config.h"
+
+struct AdcSample {
+    int32_t raw;
+    uint8_t status;
+    bool    error;   // true = DRDY timeout, raw/status are meaningless
+};
+
+class ADS1262 {
+public:
+    ADS1262(SPIClass& spi, uint8_t csPin, uint8_t startPin,
+            uint8_t resetPin, uint8_t drdyPin);
+
+    // Init SPI bus + pin directions, hardware reset, write the register set.
+    // Leaves the ADC configured but STOPPED — call startContinuous() after.
+    void begin();
+
+    void configure();
+    void startContinuous();
+    void stopContinuous();
+    void hardwareReset();
+
+    // Verify REG_ID reports an ADS1262. Returns false on mismatch.
+    bool verifyId();
+
+    // Self offset calibration (ADC1). Call once at boot after configure().
+    void sfocal();
+
+    // Write MODE2 = (gain << 4) | drCode. Pass a DR_* code from config.h.
+    void setDataRate(uint8_t drCode);
+
+    // Self-contained read. Blocks on DRDY up to timeoutUs.
+    AdcSample readData(uint32_t timeoutUs = ADS_DRDY_TIMEOUT_US);
+
+    // -- streaming path (core-0 ADC task only) ------------------------------
+    void beginStream();
+    void endStream();
+
+    // Spin until DRDY goes low. Returns false on timeout.
+    bool waitDrdy(uint32_t timeoutUs);
+
+    // Read the 6-byte frame with the transaction already held and DRDY already low.
+    void readStreaming(int32_t& raw, uint8_t& status);
+
+    // Recover a wedged ADC: hardware reset, re-apply registers, restart conversions.
+    // Safe to call from the streaming path — it closes and reopens the stream itself.
+    void recover();
+
+    // -- diagnostics --------------------------------------------------------
+    uint8_t  readReg(uint8_t reg) { return _readReg(reg); }
+    uint32_t consumeResetCount() { uint32_t n = _resetCount; _resetCount = 0; return n; }
+    float    countsToVolts(int32_t counts) const;
+
+private:
+    SPIClass&   _spi;
+    SPISettings _settings;
+    uint8_t     _cs, _start, _reset, _drdy;
+    bool        _streaming;
+    uint32_t    _resetCount;
+
+    void    _writeReg(uint8_t reg, uint8_t value);
+    uint8_t _readReg(uint8_t reg);
+    void    _sendCmd(uint8_t cmd);
+    void    _csLow();
+    void    _csHigh();
+};
