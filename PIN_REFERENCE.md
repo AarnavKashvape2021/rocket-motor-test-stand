@@ -58,7 +58,7 @@ These two files must stay synchronized.
 
 ## Related Docs
 
-- [Hardware Ref.md](Hardware%20Ref.md)
+- [HARDWARE_REF.md](HARDWARE_REF.md)
 - [SAFETY_GUIDE.md](SAFETY_GUIDE.md)
 - [FIRMWARE_SETUP.md](FIRMWARE_SETUP.md)
 - [plan.md](plan.md)

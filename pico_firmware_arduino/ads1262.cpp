@@ -66,8 +66,14 @@ void ADS1262::configure() {
     // MODE0: input chop bits[2:1]=01 = 0x02
     _writeReg(REG_MODE0, 0x02);
 
-    // MODE2: DR_7200, GAIN_32 (load cell default)
-    _writeReg(REG_MODE2, (uint8_t)((DR_7200 << 4) | GAIN_32));
+    // MODE1: FILTER[2:0] is bits[7:5]. Never written before, so it sat at the
+    // POR default 0x80 (FIR). 0x00 = sinc1, matching teensy_firmware c6a4db1.
+    _writeReg(REG_MODE1, 0x00);
+
+    // MODE2: per datasheet Table 9-40, bit7=BYPASS, bits[6:4]=GAIN, bits[3:0]=DR.
+    // The old (DR << 4) | GAIN put DR_7200's 0x0C into BYPASS+GAIN (PGA bypassed)
+    // and GAIN_32's 0x05 into DR (50 SPS) — same bug as teensy_firmware 38cf4da.
+    _writeReg(REG_MODE2, (uint8_t)((GAIN_32 << 4) | DR_7200));
 
     // INPMUX: AIN0/AIN1 differential
     _writeReg(REG_INPMUX, 0x01);
@@ -137,11 +143,11 @@ AdcSample ADS1262::readData() {
 void ADS1262::setChannel(uint8_t ch) {
     if (ch == CH_LOADCELL) {
         _writeReg(REG_INPMUX, 0x01);
-        _writeReg(REG_MODE2, (uint8_t)((DR_7200 << 4) | GAIN_32));
+        _writeReg(REG_MODE2, (uint8_t)((GAIN_32 << 4) | DR_7200));
         _writeReg(REG_REFMUX, LOADCELL_REFMUX);
     } else {
         _writeReg(REG_INPMUX, (uint8_t)((PRESSURE_MUXP << 4) | PRESSURE_MUXN));
-        _writeReg(REG_MODE2, (uint8_t)((DR_7200 << 4) | PRESSURE_GAIN_CODE));
+        _writeReg(REG_MODE2, (uint8_t)((PRESSURE_GAIN_CODE << 4) | DR_7200));
         _writeReg(REG_REFMUX, PRESSURE_REFMUX);
     }
     _currentChannel = ch;
@@ -155,7 +161,7 @@ void ADS1262::setDataRate(uint8_t spsCode) {
     if (spsCode >= SPS_CODE_COUNT) return;
     uint8_t drCode = SPS_CODE_MAP[spsCode].drCode;
     uint8_t gain   = (_currentChannel == CH_LOADCELL) ? GAIN_32 : PRESSURE_GAIN_CODE;
-    _writeReg(REG_MODE2, (uint8_t)((drCode << 4) | gain));
+    _writeReg(REG_MODE2, (uint8_t)((gain << 4) | drCode));
 }
 
 float ADS1262::countsToVolts(int32_t counts) const {

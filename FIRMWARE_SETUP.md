@@ -13,7 +13,7 @@ Use one target at a time on the Pico 2W.
 1. Raspberry Pi Pico 2W board
 2. USB data cable
 3. Access to this repository
-4. Hardware wired per [Hardware Ref.md](Hardware%20Ref.md)
+4. Hardware wired per [HARDWARE_REF.md](HARDWARE_REF.md)
 5. Pin map confirmed in [PIN_REFERENCE.md](PIN_REFERENCE.md)
 
 ## 2. MicroPython Target (`pico_firmware/`)

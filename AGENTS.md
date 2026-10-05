@@ -6,7 +6,7 @@
 
 ## Primary References
 - Read [plan.md](plan.md) first. It is the authoritative implementation spec.
-- Read [Hardware Ref.md](Hardware%20Ref.md) before any hardware-facing firmware changes.
+- Read [HARDWARE_REF.md](HARDWARE_REF.md) before any hardware-facing firmware changes.
 - Read [PIN_REFERENCE.md](PIN_REFERENCE.md) for GPIO pin mappings and constraints.
 
 ## Pin Configuration
@@ -46,7 +46,7 @@
 - When a safety behavior is changed, include a short rationale and a validation note in the commit/PR.
 
 ## Ambiguities And Conflict Handling
-- If [plan.md](plan.md) and [Hardware Ref.md](Hardware%20Ref.md) disagree, treat [plan.md](plan.md) as the implementation source of truth and flag the conflict in your response.
+- If [plan.md](plan.md) and [HARDWARE_REF.md](HARDWARE_REF.md) disagree, treat [plan.md](plan.md) as the implementation source of truth and flag the conflict in your response.
 - If a requested change would violate any safety-critical rule above, stop and ask for explicit confirmation before proceeding.
 
 ## Current Workspace Status

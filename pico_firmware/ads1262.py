@@ -95,8 +95,14 @@ class ADS1262:
         # MODE0: input chop (bits[2:1]=01) = 0x02
         self._write_register(REG_MODE0, 0x02)
 
-        # MODE2: DR_7200 + GAIN_32 (load cell default)
-        self._write_register(REG_MODE2, (DR_7200 << 4) | GAIN_32)
+        # MODE1: FILTER[2:0] is bits[7:5]. Never written before, so it sat at the
+        # POR default 0x80 (FIR). 0x00 = sinc1, matching teensy_firmware c6a4db1.
+        self._write_register(REG_MODE1, 0x00)
+
+        # MODE2: per datasheet Table 9-40, bit7=BYPASS, bits[6:4]=GAIN, bits[3:0]=DR.
+        # The old (DR << 4) | GAIN put DR_7200's 0x0C into BYPASS+GAIN (PGA bypassed)
+        # and GAIN_32's 0x05 into DR (50 SPS) — same bug as teensy_firmware 38cf4da.
+        self._write_register(REG_MODE2, (GAIN_32 << 4) | DR_7200)
 
         # INPMUX: AIN0/AIN1 differential (load cell)
         self._write_register(REG_INPMUX, 0x01)
@@ -148,12 +154,12 @@ class ADS1262:
     def set_channel(self, ch: int) -> None:
         if ch == CH_LOADCELL:
             self._write_register(REG_INPMUX, 0x01)
-            self._write_register(REG_MODE2, (DR_7200 << 4) | GAIN_32)
+            self._write_register(REG_MODE2, (GAIN_32 << 4) | DR_7200)
             self._write_register(REG_REFMUX, LOADCELL_REFMUX)
         else:  # CH_PRESSURE
             inpmux = (PRESSURE_MUXP << 4) | PRESSURE_MUXN
             self._write_register(REG_INPMUX, inpmux)
-            self._write_register(REG_MODE2, (DR_7200 << 4) | PRESSURE_GAIN_CODE)
+            self._write_register(REG_MODE2, (PRESSURE_GAIN_CODE << 4) | DR_7200)
             self._write_register(REG_REFMUX, PRESSURE_REFMUX)
         self.current_channel = ch
 
@@ -165,5 +171,5 @@ class ADS1262:
             raise ValueError(f"Invalid SPS code: {sps_code}")
         dr_code, _ = SPS_CODE_MAP[sps_code]
         gain = GAIN_32 if self.current_channel == CH_LOADCELL else PRESSURE_GAIN_CODE
-        self._write_register(REG_MODE2, (dr_code << 4) | gain)
+        self._write_register(REG_MODE2, (gain << 4) | dr_code)
         self.current_rate_code = sps_code

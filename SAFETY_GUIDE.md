@@ -17,7 +17,7 @@ The system is designed around fail-safe defaults:
 1. MOSFET gate must have a physical pull-down resistor.
 2. Logic and igniter power paths must be controlled and clearly separated.
 3. Igniter wiring must be disconnected during bench development.
-4. Grounding should use a defined single-point strategy per [Hardware Ref.md](Hardware%20Ref.md).
+4. Grounding should use a defined single-point strategy per [HARDWARE_REF.md](HARDWARE_REF.md).
 
 ## Firmware Safety Behaviors
 
@@ -88,7 +88,7 @@ Any change touching ignition, watchdog, state machine, or comms safety semantics
 ## Source References
 
 - [plan.md](plan.md)
-- [Hardware Ref.md](Hardware%20Ref.md)
+- [HARDWARE_REF.md](HARDWARE_REF.md)
 - `pico_firmware/ignition.py`
 - `pico_firmware/state_machine.py`
 - `pico_firmware/watchdog.py`

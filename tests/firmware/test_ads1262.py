@@ -1,6 +1,12 @@
 import sys, types, struct
 from unittest.mock import MagicMock, call, patch
 
+# Snapshot sys.modules so the stubs below exist only while ads1262 is imported.
+# Leaving the fake `time`/`config` installed broke every later test module in the
+# same pytest run (pyserial needs the real time.time; test_config needs real config).
+_modules_patch = patch.dict(sys.modules)
+_modules_patch.start()
+
 # ── Stub MicroPython hardware modules ────────────────────────────────────
 machine = types.ModuleType('machine')
 machine.SPI   = MagicMock()
@@ -22,7 +28,7 @@ for attr, val in {
     'CMD_RDATA1': 0x12, 'CMD_RREG': 0x20, 'CMD_WREG': 0x40,
     'CMD_START1': 0x08, 'CMD_STOP1': 0x0A,
     'REG_ID': 0x00, 'REG_INTERFACE': 0x02, 'REG_MODE0': 0x03,
-    'REG_MODE2': 0x05, 'REG_INPMUX': 0x06, 'REG_REFMUX': 0x0F,
+    'REG_MODE1': 0x04, 'REG_MODE2': 0x05, 'REG_INPMUX': 0x06, 'REG_REFMUX': 0x0F,
     'REG_IDACMUX': 0x0D, 'REG_IDACMAG': 0x0E,
     'DR_7200': 0x0C, 'DR_400': 0x08,
     'GAIN_32': 0x05, 'GAIN_1': 0x00,
@@ -55,6 +61,8 @@ sys.modules['utils'] = utils_mod
 
 sys.path.insert(0, 'pico_firmware')
 from ads1262 import ADS1262
+
+_modules_patch.stop()  # ads1262 keeps its references to the stubs; nothing else sees them
 
 def _make_adc():
     adc = ADS1262.__new__(ADS1262)
@@ -139,6 +147,27 @@ def test_set_channel_pressure():
     assert adc.current_channel == 1
     print("PASS set_channel(1) writes correct pressure registers")
 
+def test_configure_mode2_field_order_and_mode1():
+    # Datasheet Table 9-40: MODE2 = BYPASS[7] | GAIN[6:4] | DR[3:0].
+    # GAIN_32 (0x05) / DR_7200 (0x0C) must give 0x5C, not the swapped 0xC5.
+    adc = _make_adc()
+    written = {}
+    adc._write_register = lambda reg, val: written.__setitem__(reg, val)
+    adc._configure()
+    assert written.get(0x05) == 0x5C, f"MODE2 should be 0x5C, got {written.get(0x05):#04x}"
+    assert written.get(0x04) == 0x00, f"MODE1 should be 0x00 (sinc1), got {written.get(0x04)}"
+    print("PASS _configure writes MODE2=0x5C and MODE1=0x00")
+
+def test_set_channel_mode2_field_order():
+    adc = _make_adc()
+    written = {}
+    adc._write_register = lambda reg, val: written.__setitem__(reg, val)
+    adc.set_channel(0)
+    assert written.get(0x05) == 0x5C, f"load cell MODE2 should be 0x5C, got {written.get(0x05):#04x}"
+    adc.set_channel(1)
+    assert written.get(0x05) == 0x0C, f"pressure MODE2 should be 0x0C, got {written.get(0x05):#04x}"
+    print("PASS set_channel writes MODE2 as (GAIN << 4) | DR")
+
 if __name__ == '__main__':
     test_verify_id_pass()
     test_verify_id_fail()
@@ -146,4 +175,6 @@ if __name__ == '__main__':
     test_read_data_7byte_crc_fail()
     test_set_channel_loadcell()
     test_set_channel_pressure()
+    test_configure_mode2_field_order_and_mode1()
+    test_set_channel_mode2_field_order()
     print("\nAll ADS1262 tests PASS")

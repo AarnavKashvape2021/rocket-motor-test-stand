@@ -1,12 +1,19 @@
 import sys, types
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
-for mod in ('machine', 'time', 'struct', '_thread', 'uos'):
-    if mod not in sys.modules:
-        sys.modules[mod] = types.ModuleType(mod)
-sys.modules['time'].ticks_us = MagicMock(return_value=1_000_000)
-sys.modules['time'].ticks_ms = MagicMock(return_value=0)
-sys.modules['time'].sleep = MagicMock()
+# Snapshot sys.modules so the stubs below exist only while sampler is imported.
+# The old version attached MagicMocks to the REAL stdlib time module (it is always
+# already in sys.modules), which leaked into every later test in the same run.
+_modules_patch = patch.dict(sys.modules)
+_modules_patch.start()
+
+for mod in ('machine', 'uos'):
+    sys.modules[mod] = types.ModuleType(mod)
+time_mod = types.ModuleType('time')
+time_mod.ticks_us = MagicMock(return_value=1_000_000)
+time_mod.ticks_ms = MagicMock(return_value=0)
+time_mod.sleep = MagicMock()
+sys.modules['time'] = time_mod
 
 config = types.ModuleType('config')
 for attr, val in {
@@ -33,6 +40,8 @@ sys.modules['ads1262'] = ads1262_mod
 
 sys.path.insert(0, 'pico_firmware')
 from sampler import Sampler
+
+_modules_patch.stop()  # sampler keeps its references to the stubs; nothing else sees them
 
 
 def _make_sampler(zero_raw=0):
