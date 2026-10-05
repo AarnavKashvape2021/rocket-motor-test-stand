@@ -138,9 +138,69 @@ def render_cpp_crypto(v: dict) -> str:
     return "\n".join(lines)
 
 
+def _cpp_literal(kind: str, value) -> str:
+    if kind == "f32":
+        return f"{float(value)!r}f"
+    if kind == "i32":
+        return f"(int32_t)({value})"
+    return f"{value}u"
+
+
+def _cpp_check_fn(index: int, v: dict) -> list[str]:
+    from gen_protocol import CPP_ARRAY, cpp_struct_name
+    m = defs.MESSAGES[v["name"]]
+    L = [f"static bool check{index}(const uint8_t* p, size_t len) {{",
+         f"    arrow::v3::{cpp_struct_name(v['name'])} m;",
+         "    if (!arrow::v3::decode(p, len, m)) return false;",
+         "    bool ok = true;"]
+    for f, k in m["fields"]:
+        if k in CPP_ARRAY:
+            raw = bytes.fromhex(v["fields"][f])
+            L.append(f"    static const uint8_t e_{f}[] = {{{', '.join(f'0x{b:02X}' for b in raw)}}};")
+            L.append(f"    ok = ok && std::memcmp(m.{f}, e_{f}, sizeof e_{f}) == 0;")
+        else:
+            L.append(f"    ok = ok && m.{f} == {_cpp_literal(k, v['fields'][f])};")
+    if m["tail"]:
+        t = m["tail"]
+        items = v["fields"][t["name"]]
+        L.append(f"    static const int32_t e_tail[] = {{{', '.join(_cpp_literal('i32', x) for x in items)}}};")
+        L.append(f"    for (size_t i = 0; i < m.{t['count_field']}; ++i) ok = ok && m.{t['name']}[i] == e_tail[i];")
+    L += ["    static uint8_t buf[1024];",
+          "    const size_t n = arrow::v3::encode(m, buf, sizeof buf);",
+          "    ok = ok && n == len && (len == 0 || std::memcmp(buf, p, len) == 0);",
+          "    return ok;", "}"]
+    return L
+
+
+def render_cpp_frames(v: dict) -> str:
+    status = {"crc": "CRC", "version": "VERSION", "length": "LENGTH", "sync": "SYNC",
+              "truncated": "TRUNCATED", "trailing": "TRAILING"}
+    L = [f"// {GEN_HEADER}", "#pragma once", "#include <cstddef>", "#include <cstdint>", "#include <cstring>",
+         '#include "frame.h"', '#include "protocol_v3_defs.h"', "", "namespace fv {"]
+    for i, fv in enumerate(v["frames"]):
+        L += _cpp_check_fn(i, fv)
+    L += ["}  // namespace fv", "",
+          "struct FrameVector { const char* name; uint8_t type; uint16_t seq; const char* frame_hex;",
+          "                     const char* payload_hex; bool (*check)(const uint8_t*, size_t); };",
+          "static const FrameVector kFrameVectors[] = {"]
+    L += [f'    {{"{fv["name"]}", {fv["type"]}, {fv["seq"]}, "{fv["frame_hex"]}", "{fv["payload_hex"]}", fv::check{i}}},'
+          for i, fv in enumerate(v["frames"])]
+    L += ["};", "",
+          "struct AuthVector { const char* name; uint8_t type; uint16_t seq; const char* key_hex; const char* payload_hex; };",
+          "static const AuthVector kAuthVectors[] = {"]
+    L += [f'    {{"{a["name"]}", {a["type"]}, {a["seq"]}, "{a["key_hex"]}", "{a["payload_hex"]}"}},' for a in v["auth"]]
+    L += ["};", "",
+          "struct RejectVector { const char* why; const char* frame_hex; arrow::v3::FrameStatus status; };",
+          "static const RejectVector kRejectVectors[] = {"]
+    L += [f'    {{"{r["why"]}", "{r["frame_hex"]}", arrow::v3::FrameStatus::{status[r["why"]]}}},' for r in v["rejects"]]
+    L += ["};", ""]
+    return "\n".join(L)
+
+
 OUTPUTS: dict[Path, Callable[[dict], str]] = {
     HERE / "protocol_v3.json": render_json,
     ROOT / "tests" / "firmware_host" / "vectors_crypto.h": render_cpp_crypto,
+    ROOT / "tests" / "firmware_host" / "vectors_frames.h": render_cpp_frames,
 }
 
 

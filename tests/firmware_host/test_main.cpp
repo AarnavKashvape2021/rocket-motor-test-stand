@@ -16,9 +16,11 @@ std::vector<uint8_t> unhex(const char* hex) {
 }
 
 void runCryptoTests();
+void runFrameTests();
 
 int main() {
     runCryptoTests();
+    runFrameTests();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

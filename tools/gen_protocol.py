@@ -92,8 +92,109 @@ def render_python(spec: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+CPP_TYPES = {"u8": "uint8_t", "u16": "uint16_t", "u32": "uint32_t", "i32": "int32_t", "f32": "float"}
+CPP_PUT = {"u8": "put8", "u16": "put16", "u32": "put32", "i32": "putI32", "f32": "putF32"}
+CPP_GET = {"u8": "get8", "u16": "get16", "u32": "get32", "i32": "getI32", "f32": "getF32"}
+CPP_ARRAY = {"bytes6": 6, "bytes16": 16}
+
+CPP_WIRE = """\
+// Little-endian wire helpers, independent of host byte order.
+inline void put8(uint8_t* p, uint8_t v) { p[0] = v; }
+inline void put16(uint8_t* p, uint16_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
+inline void put32(uint8_t* p, uint32_t v) {
+    p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24);
+}
+inline void putI32(uint8_t* p, int32_t v) { put32(p, (uint32_t)v); }
+inline void putF32(uint8_t* p, float v) { uint32_t u; std::memcpy(&u, &v, 4); put32(p, u); }
+inline uint8_t get8(const uint8_t* p) { return p[0]; }
+inline uint16_t get16(const uint8_t* p) { return (uint16_t)(p[0] | (p[1] << 8)); }
+inline uint32_t get32(const uint8_t* p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+inline int32_t getI32(const uint8_t* p) { return (int32_t)get32(p); }
+inline float getF32(const uint8_t* p) { uint32_t u = get32(p); float f; std::memcpy(&f, &u, 4); return f; }
+static_assert(sizeof(float) == 4, "f32 must be IEEE-754 single precision");
+"""
+
+
+def cpp_struct_name(name: str) -> str:
+    return "".join(part.capitalize() for part in name.lower().split("_")) + "Msg"
+
+
+def _render_cpp_message(m: dict) -> list[str]:
+    cname, fixed, tail = cpp_struct_name(m["name"]), fixed_size(m), m.get("tail")
+    L = [f"// {m['name']} = 0x{m['type']:02X} ({m['dir']} -> {'client' if m['dir'] == 'stand' else 'stand'})",
+         f"constexpr size_t {m['name']}_FIXED_LEN = {fixed};"]
+    if tail:
+        L.append(f"constexpr size_t {m['name']}_MAX_{tail['name'].upper()} = {tail['max']};")
+    L.append(f"struct {cname} {{")
+    for f, k in m["fields"]:
+        L.append(f"    uint8_t {f}[{CPP_ARRAY[k]}];" if k in CPP_ARRAY else f"    {CPP_TYPES[k]} {f};")
+    if tail:
+        L.append(f"    {CPP_TYPES[tail['kind']]} {tail['name']}[{tail['max']}];")
+    L.append("};")
+    # encode
+    L.append(f"inline size_t encode(const {cname}& m, uint8_t* out, size_t cap) {{")
+    if fixed == 0 and not tail:
+        L += ["    (void)m; (void)out; (void)cap;", "    return 0;", "}"]
+    else:
+        if tail:
+            item = FIELD_SIZES[tail["kind"]]
+            L.append(f"    if (m.{tail['count_field']} > {tail['max']}) return 0;")
+            L.append(f"    const size_t need = {fixed} + (size_t)m.{tail['count_field']} * {item};")
+        else:
+            L.append(f"    const size_t need = {fixed};")
+        L.append("    if (cap < need) return 0;")
+        off = 0
+        for f, k in m["fields"]:
+            L.append(f"    std::memcpy(out + {off}, m.{f}, {CPP_ARRAY[k]});" if k in CPP_ARRAY
+                     else f"    {CPP_PUT[k]}(out + {off}, m.{f});")
+            off += FIELD_SIZES[k]
+        if tail:
+            L.append(f"    for (size_t i = 0; i < m.{tail['count_field']}; ++i) "
+                     f"{CPP_PUT[tail['kind']]}(out + {fixed} + i * {item}, m.{tail['name']}[i]);")
+        L += ["    return need;", "}"]
+    # decode
+    L.append(f"inline bool decode(const uint8_t* p, size_t len, {cname}& m) {{")
+    if fixed == 0 and not tail:
+        L += ["    (void)p; (void)m;", "    return len == 0;", "}"]
+    else:
+        L.append(f"    if (len {'<' if tail else '!='} {fixed}) return false;")
+        off = 0
+        for f, k in m["fields"]:
+            L.append(f"    std::memcpy(m.{f}, p + {off}, {CPP_ARRAY[k]});" if k in CPP_ARRAY
+                     else f"    m.{f} = {CPP_GET[k]}(p + {off});")
+            off += FIELD_SIZES[k]
+        if tail:
+            item = FIELD_SIZES[tail["kind"]]
+            L.append(f"    if (m.{tail['count_field']} > {tail['max']} || "
+                     f"len != {fixed} + (size_t)m.{tail['count_field']} * {item}) return false;")
+            L.append(f"    for (size_t i = 0; i < m.{tail['count_field']}; ++i) "
+                     f"m.{tail['name']}[i] = {CPP_GET[tail['kind']]}(p + {fixed} + i * {item});")
+        L += ["    return true;", "}"]
+    return L + [""]
+
+
+def render_cpp(spec: dict) -> str:
+    L = [f"// {HEADER}", "#pragma once", "#include <cstddef>", "#include <cstdint>", "#include <cstring>", "",
+         "namespace arrow {", "namespace v3 {", ""]
+    L += [f"constexpr uint32_t {k} = {v};" for k, v in spec["constants"].items()]
+    L += [f'constexpr char {k}[] = "{v}";' for k, v in spec["strings"].items()]
+    L.append("")
+    for name, members in all_enums(spec).items():
+        L += [f"namespace {name} {{", "enum Value : uint8_t {"]
+        L += [f"    {m} = {v}," for m, v in members.items()]
+        L += ["};", f"}}  // namespace {name}", ""]
+    L += CPP_WIRE.splitlines() + [""]
+    for m in spec["messages"]:
+        L += _render_cpp_message(m)
+    L += ["}  // namespace v3", "}  // namespace arrow", ""]
+    return "\n".join(L)
+
+
 OUTPUTS: dict[Path, Callable[[dict], str]] = {
     ROOT / "desktop_app" / "core" / "protocol_v3" / "defs.py": render_python,
+    ROOT / "esp32_firmware" / "src" / "protocol" / "protocol_v3_defs.h": render_cpp,
 }
 
 
