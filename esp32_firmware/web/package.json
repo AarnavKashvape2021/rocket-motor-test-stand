@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "ARROW browser dashboard, served by the stand. Plain ES modules; no dependencies, no build step."
+}
