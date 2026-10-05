@@ -123,8 +123,24 @@ def render_json(v: dict) -> str:
     return json.dumps(v, indent=1) + "\n"
 
 
+def render_cpp_crypto(v: dict) -> str:
+    lines = [f"// {GEN_HEADER}", "#pragma once", "#include <cstdint>", "",
+             "struct CrcVector { const char* data_hex; uint32_t crc; };",
+             "static const CrcVector kCrcVectors[] = {"]
+    lines += [f'    {{"{c["data_hex"]}", 0x{c["crc"]:08X}u}},' for c in v["crc32"]]
+    lines += ["};", "", "struct ShaVector { const char* data_hex; const char* digest_hex; };",
+              "static const ShaVector kShaVectors[] = {"]
+    lines += [f'    {{"{s["data_hex"]}", "{s["digest_hex"]}"}},' for s in v["sha256"]]
+    lines += ["};", "", "struct HmacVector { const char* key_hex; const char* data_hex; const char* mac_hex; };",
+              "static const HmacVector kHmacVectors[] = {"]
+    lines += [f'    {{"{h["key_hex"]}", "{h["data_hex"]}", "{h["mac_hex"]}"}},' for h in v["hmac_sha256"]]
+    lines += ["};", ""]
+    return "\n".join(lines)
+
+
 OUTPUTS: dict[Path, Callable[[dict], str]] = {
     HERE / "protocol_v3.json": render_json,
+    ROOT / "tests" / "firmware_host" / "vectors_crypto.h": render_cpp_crypto,
 }
 
 
