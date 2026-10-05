@@ -1,94 +1,55 @@
-# ARROW Safety Guide
+# ARROW Safety Guide: ESP32 DevKit
 
-This guide documents safety-critical behavior for hardware, firmware, and operation.
+> **SAFETY:** Treat both pyro channels as live energy hardware at all times.
 
-> **SAFETY:** Treat the igniter channel as live energy hardware at all times.
+## Fail-safe design (as implemented in `esp32_firmware/`)
 
-## Safety Model
+- **Gates default LOW.** `Ignition::begin()` is the first call in `setup()`. It writes LOW before `pinMode(OUTPUT)` on both gates (GPIO12 and GPIO13), then writes LOW again. External 10 kΩ pull-downs hold the gates LOW through boot, reset, and any watchdog reset.
+- **Hardware pulse cutoff.** `Ignition::fire()` arms a one-shot `esp_timer` for `DEFAULT_FIRE_PULSE_MS` (2000 ms) **before** energising the gates. If the timer cannot be armed, it refuses to fire.
+  - `Ignition::update()`, run on every 2 ms state tick, is a redundant millis()-based backup.
+  - The ADC task priority is `static_assert`ed below the esp_timer task, so a busy ADC loop cannot starve the cutoff.
+- **No re-entrant fire.** A second `fire()` call during a pulse is ignored; the pulse cannot be extended.
+- **Watchdog.** The ADC and state tasks are subscribed to the IDF task watchdog (8 s, panic → reset). The SD task is deliberately not subscribed, so a wedged card costs data but never resets the stand mid-burn. After any reset the pull-downs hold the gates LOW.
+- **Fatal init halts.** If the ADC does not respond, or the frame ring cannot be allocated, the firmware forces the gates safe and blinks red forever. The state machine never starts, so the button cannot begin a countdown.
+- **Abort.** A second button press during COUNTDOWN (first 25 s) or WARNING (last 5 s) cancels back to IDLE. Once FIRING starts it cannot be cancelled from the button.
+- **No continuity sensing.** No sense circuit is fitted; the firmware always reports `CONT_GOOD`. Check igniter continuity by hand with a meter **before** connecting the firing supply.
 
-The system is designed around fail-safe defaults:
+## Hardware requirements
 
-- Ignition output defaults LOW at startup.
-- Firing is only allowed from the armed state.
-- Timeout, disconnect, watchdog, and exception paths must return to safe state.
+1. **GPIO12 (pyro ch1) is the MTDI strapping pin.** It must be LOW at reset or the ESP32 selects 1.8 V flash and will not boot. The gate pull-down must be populated. Never fit a pull-up on this gate.
+2. **GPIO15 (button) is MTDO.** Holding the button through boot only silences the ROM boot log, which is harmless.
+3. **The LED and buzzer pins in `config.h` are placeholders** (`TODO: confirm`). Verify them against your wiring before relying on the red-LED/buzzer warning phase.
+4. Separate the igniter power path from logic power. Use a single-point ground, with the igniter return kept off the ADC/bridge ground.
+5. Keep the igniter disconnected during all bench work and flashing.
 
-## Hardware Safety Requirements
+## Operational checklist
 
-1. MOSFET gate must have a physical pull-down resistor.
-2. Logic and igniter power paths must be controlled and clearly separated.
-3. Igniter wiring must be disconnected during bench development.
-4. Grounding should use a defined single-point strategy per [Hardware Ref.md](Hardware%20Ref.md).
+**Before power**
+1. Confirm the gate pull-downs are populated.
+2. Igniter disconnected; firing supply off.
 
-## Firmware Safety Behaviors
+**Before pressing the button**
+1. Check the serial boot log:
+   - `[ADC] verifyId... OK`
+   - tare converged
+   - `MODE2=0x..` matches the expected value
+   - SD logger `OK`
+   - ring allocated
+2. Confirm the stand is IDLE (green solid, blue heartbeat).
+3. Clear the area. Only the operator remains, at a safe distance with a clear line of sight.
+4. Connect the igniter last, then enable the firing supply.
 
-### Gate Default
+**During the countdown**
+- To abort, press the button again before FIRING. The last 5 s are red solid plus buzzer.
 
-- `pico_firmware/ignition.py` initializes MOSFET gate LOW.
+**After the test**
+1. Wait for POSTBURN (20 s) to end and IDLE to return.
+2. Disable the firing supply and disconnect the igniter before approaching.
+3. Recover the SD card (`ARROW_nnnn.csv`, `BURST_nnnn.bin/.json`) and log any anomalies.
 
-### Force-safe API
+## Change control
 
-- `Ignition.force_safe()` immediately disables firing.
-- Force-safe behavior is expected in fault and emergency paths.
-
-### State Gating
-
-- Arm only from `STATE_IDLE`.
-- Fire only from `STATE_ARMED`.
-- Disarm from armed/cooldown returns to idle.
-
-### Continuity Classification
-
-Continuity input is classified as:
-- `CONT_GOOD`
-- `CONT_OPEN`
-- `CONT_SHORT`
-- `CONT_UNKNOWN`
-
-Threshold constants are centralized in `pico_firmware/config.py` and mirrored in `pico_firmware_arduino/config.h`.
-
-### Watchdog
-
-- Hardware watchdog timeout is configured from `WATCHDOG_TIMEOUT_S`.
-- Main loops must regularly feed the watchdog.
-
-## Operational Safety Checklist
-
-### Before Power
-
-1. Verify MOSFET gate pull-down exists and is correctly wired.
-2. Verify continuity divider wiring and expected ADC ranges.
-3. Confirm pin assignments match [PIN_REFERENCE.md](PIN_REFERENCE.md).
-
-### Before Arming
-
-1. Confirm desktop app shows connected state.
-2. Confirm continuity is `GOOD`.
-3. Confirm arm timeout and fire pulse are expected values.
-
-### During Test
-
-1. Keep only required personnel near the stand.
-2. Maintain clear emergency disarm procedure.
-3. Do not bypass state-machine guards.
-
-### After Test
-
-1. Verify state returns to `IDLE`.
-2. Remove igniter energy source.
-3. Save/export data and log any anomalies.
-
-## Change Control for Safety-Critical Edits
-
-Any change touching ignition, watchdog, state machine, or comms safety semantics should include:
-
+Any change touching ignition, the watchdog, the state machine or (later) comms safety semantics must include:
 1. A short rationale.
-2. Validation notes (what was checked and how).
-3. Confirmation that force-safe behavior was preserved.
-
-## Source References
-
-- [plan.md](plan.md)
-- [Hardware Ref.md](Hardware%20Ref.md)
-- `pico_firmware/ignition.py`
-- `pico_firmware/state_machine.py`
-- `pico_firmware/watchdog.py`
+2. Validation notes: what was checked and how.
+3. Confirmation that the gates still default LOW and the hardware cutoff is still armed before the gates energise.
