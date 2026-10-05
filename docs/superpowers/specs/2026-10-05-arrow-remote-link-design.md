@@ -61,6 +61,11 @@ The order is SP1 → SP2 → (SP3 ∥ SP4 ∥ SP5) → SP6. SP3 must pass the be
 2. **Arm sense: GPIO34** (input-only, ADC1_CH6; ADC1 stays usable with WiFi on). It reads the **switched** pyro supply through a resistor divider and a 100 nF filter, scaled so the maximum supply gives at most 3.0 V at the pin.
    - Because it measures voltage rather than switch contacts, the firmware also reports the pyro bus voltage.
    - `ARM_SENSE_PIN`, the divider ratio and the ON/OFF thresholds (with hysteresis) live in `config.h`.
+   - **Pyro supply: 3S LiPo** (9.0–12.6 V, 11.1 V nominal).
+     - Divider: R1 = 33 kΩ (supply side), R2 = 10 kΩ (to GND), so 12.6 V reads as 2.93 V. Read with `analogReadMilliVolts()` at 11 dB attenuation.
+     - Key **ON** when the bus is above 6.0 V; key **OFF** below 4.0 V (hysteresis).
+     - **Low-battery warning** (STATUS + UI) below 10.5 V (3.5 V/cell).
+     - ARM is refused below 9.0 V (detail `PYRO_LOW`).
    - The firmware treats the key as ON only above the ON threshold for 50 ms (debounced).
 3. **Existing items still to be confirmed:**
    - gate pull-downs (GPIO12 is a strapping pin)
@@ -225,7 +230,7 @@ All multi-byte fields are little-endian.
 
 **ACK `result` codes:** 0 OK, 1 REJECTED, 2 BAD_AUTH, 3 BAD_STATE, 4 NOT_CONTROLLER, 5 BAD_NONCE, 6 BAD_LENGTH, 7 BUSY, 8 FAULT.
 
-**`detail` / abort reason codes:** KEY_OFF, LINK_LOST, WINDOW_EXPIRED, BUTTON, CLIENT_ABORT, ADC_FAULT, NONCE_EXPIRED, DOWNLOAD_ACTIVE, SELFTEST_FAIL.
+**`detail` / abort reason codes:** KEY_OFF, PYRO_LOW, LINK_LOST, WINDOW_EXPIRED, BUTTON, CLIENT_ABORT, ADC_FAULT, NONCE_EXPIRED, DOWNLOAD_ACTIVE, SELFTEST_FAIL.
 
 ## 7. Safety state machine (SP3)
 
@@ -366,7 +371,7 @@ The state enum is shared by all three implementations (C++, Python, JS):
 
 - **iOS captive-portal sheet** is a restricted web view: `localStorage` may not persist and it closes on network change. The portal page tells you to open `192.168.4.1` in Safari or Chrome.
 - **RF and ADC:** WiFi TX on the same board as a µV-level bridge signal. Measured in bench item 2. Mitigations if needed: lower TX power (`WiFi.setTxPower`), shielding, or routing the bridge leads away from the antenna.
-- **Pyro supply voltage** is unknown. It sets the sense divider and thresholds, and the user must supply it before SP3 hardware work.
+- **Pyro supply** is a 3S LiPo (§4). The divider resistors must be fitted exactly as specified, or the thresholds in `config.h` must be updated to match.
 - **The 38.4 kSPS noise floor** (≈ 2 N rms per datasheet Table 8-2) stays a known limitation. Post-processing filtering in Captures is the mitigation.
 - **Phone screen lock** aborts a countdown. It's intentional, and it is surfaced in the UI.
 - **Download blocking:** a spectator can block arming by downloading files. Accepted, because the AP is WPA2-protected.
