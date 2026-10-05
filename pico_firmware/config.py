@@ -1,4 +1,4 @@
-# config.py - ORBIT Motor Test Stand Configuration
+# config.py - ARROW Motor Test Stand Configuration
 # ==============================================================================
 # ALL PIN ASSIGNMENTS IN ONE PLACE
 # ==============================================================================
@@ -84,7 +84,7 @@ CONTINUITY_GOOD_MAX     = 620
 CONTINUITY_SHORT_MAX    = 62      # < this = SHORT circuit
 
 # ── BT / Comms ─────────────────────────────────────────────────────────────
-BT_DEVICE_NAME      = "ORBIT-TestStand"
+BT_DEVICE_NAME      = "ARROW-TestStand"
 PACKET_START_BYTE   = 0xAA
 QUEUE_DEPTH         = 512         # Sample queue depth between cores
 

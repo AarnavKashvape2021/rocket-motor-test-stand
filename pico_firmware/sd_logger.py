@@ -1,5 +1,5 @@
 """
-SD card logger for ORBIT test stand.
+SD card logger for ARROW test stand.
 Buffers SampleRecords in RAM and flushes to SD card every SD_FLUSH_INTERVAL samples.
 Event rows (e.g. IGNITION) are written immediately without buffering.
 """
@@ -31,7 +31,7 @@ class SDLogger:
         uos.mount(sd, '/sd')
 
         import time
-        filename = "/sd/ORBIT_{}.csv".format(time.ticks_ms())
+        filename = "/sd/ARROW_{}.csv".format(time.ticks_ms())
         self._file = open(filename, 'w')
         self._file.write(self.CSV_HEADER)
         self._file.flush()

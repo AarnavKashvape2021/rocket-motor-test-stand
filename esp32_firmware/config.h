@@ -1,0 +1,338 @@
+#pragma once
+// config.h — All constants for the ESP32 DevKit v1 standalone target.
+//
+// ==============================================================================
+// ALL PIN ASSIGNMENTS IN ONE PLACE
+// ==============================================================================
+// This is the ONLY file where pin numbers should be defined.
+//
+// Board: DOIT ESP32 DEVKIT V1 (ESP32-WROOM-32, no PSRAM)
+// FQBN:  esp32:esp32:esp32doit-devkit-v1
+//
+// ESP32 pin assignments (silkscreen label -> GPIO):
+//   -- ADS1262 on VSPI ------------------------------------------------------
+//   D21    GPIO21  ADS_DRDY_PIN      (ADS1262 DRDY, polled — active LOW)
+//   D19    GPIO19  ADS_SPI_MISO_PIN  (wired to the pin marked MISO/DOUT on the ADS board)
+//   D18    GPIO18  ADS_SPI_MOSI_PIN  (wired to the pin marked MOSI/DIN on the ADS board)
+//   D5     GPIO5   ADS_SPI_SCK_PIN   (ADS1262 SCLK)
+//   TX2    GPIO17  ADS_CS_PIN        (ADS1262 CS, active LOW)
+//   RX2    GPIO16  ADS_START_PIN     (ADS1262 START/SYNC)
+//   D4     GPIO4   ADS_RESET_PIN     (ADS1262 RESET, active LOW)
+//   -- microSD on HSPI ------------------------------------------------------
+//   D33    GPIO33  SD_MISO_PIN
+//   D26    GPIO26  SD_MOSI_PIN
+//   D25    GPIO25  SD_SCK_PIN
+//   D27    GPIO27  SD_CS_PIN
+//   -- Ignition / control ---------------------------------------------------
+//   D12    GPIO12  MOSFET_GATE_PIN   (Pyro ch1, HIGH=fire; 10k pull-down REQUIRED — see note)
+//   D13    GPIO13  MOSFET_GATE_PIN_2 (Pyro ch2, fired simultaneously with ch1)
+//   D15    GPIO15  BUTTON_PIN        (fire trigger; INPUT_PULLUP, active LOW — button to GND)
+//   -- ADS1262 analog inputs ------------------------------------------------
+//   AIN0: Load cell (+)      }  differential pair, PGA gain 32
+//   AIN1: Load cell (-)      }
+//
+// TO CHANGE A PIN: edit the constexpr below, then rebuild. Nothing else to touch.
+// ==============================================================================
+//
+// !! STRAPPING-PIN NOTES — read before powering up:
+//
+//   GPIO12 (pyro ch1) is the MTDI strapping pin. It MUST be LOW at boot; if it is
+//   HIGH when the ESP32 releases reset, the chip selects a 1.8 V flash supply and
+//   will not boot. The 10 kOhm gate pull-down on the ignition board holds it LOW, so
+//   this is safe as wired — but never fit a pull-UP on this gate, and confirm the
+//   pull-down is actually populated before first power-on.
+//
+//   GPIO15 (button) is the MTDO strapping pin. Holding the button down through boot
+//   silences the ROM bootloader log on TX0. Harmless, but it is why the boot banner
+//   can go missing if you power up mid-press.
+//
+//   GPIO17/GPIO16 are used for PSRAM on WROVER modules. The DevKit v1 carries a
+//   plain WROOM-32 with no PSRAM, so they are free for ADS CS/START as wired here.
+
+#if !defined(ARDUINO_ARCH_ESP32)
+#  error "This firmware requires an ESP32 board. Select 'DOIT ESP32 DEVKIT V1' in Tools > Board."
+#endif
+#if defined(CONFIG_IDF_TARGET_ESP32S2) || defined(CONFIG_IDF_TARGET_ESP32S3) || \
+    defined(CONFIG_IDF_TARGET_ESP32C3) || defined(CONFIG_IDF_TARGET_ESP32C6)
+#  error "This firmware targets the original ESP32 (WROOM-32). Pin map and dual-core layout assume it."
+#endif
+
+#include <Arduino.h>
+#include <stdint.h>
+
+// -- ADS1262 SPI bus (VSPI / SPI3) -----------------------------------------
+constexpr int8_t  ADS_SPI_SCK_PIN  = 5;   // ADS1262 SCLK
+constexpr int8_t  ADS_SPI_MISO_PIN = 19;  // ADS1262 DOUT (marked MISO on the ADS board)
+constexpr int8_t  ADS_SPI_MOSI_PIN = 18;  // ADS1262 DIN  (marked MOSI on the ADS board)
+constexpr uint8_t ADS_CS_PIN       = 17;  // TX2 — ADS1262 CS (active LOW)
+
+// -- ADS1262 control pins ---------------------------------------------------
+constexpr uint8_t ADS_START_PIN = 16;  // RX2 — ADS1262 START/SYNC
+constexpr uint8_t ADS_RESET_PIN = 4;   // ADS1262 RESET (active LOW)
+constexpr uint8_t ADS_DRDY_PIN  = 21;  // ADS1262 DRDY (polled by the core-0 ADC task)
+
+// The fast GPIO helpers in ads1262.cpp use the low GPIO bank registers, which only
+// cover GPIO0..31. Both of these must stay below 32.
+static_assert(ADS_CS_PIN   < 32, "ADS_CS_PIN must be GPIO0..31 for fast register access");
+static_assert(ADS_DRDY_PIN < 32, "ADS_DRDY_PIN must be GPIO0..31 for fast register access");
+
+// -- microSD SPI bus (HSPI / SPI2) -----------------------------------------
+// Separate bus from the ADS1262 so SD writes never contend with ADC reads.
+constexpr int8_t  SD_SCK_PIN  = 25;
+constexpr int8_t  SD_MISO_PIN = 33;
+constexpr int8_t  SD_MOSI_PIN = 26;  // NOTE: spec said "D29"; GPIO29 does not exist on the
+                                     // ESP32 (it skips 20, 24, 28-31). GPIO26 is the header
+                                     // neighbour of SD_SCK(25)/SD_CS(27). Change if mis-wired.
+constexpr uint8_t SD_CS_PIN   = 27;
+
+// SPI clock for the card. 16 MHz is the reliable-on-jumper-wires default and still
+// leaves ~3x headroom over the 154 kB/s burst stream. Drop to 8 MHz if the card
+// throws mount/write errors on a long harness; 20-25 MHz is fine on a clean PCB.
+constexpr uint32_t SD_SPI_FREQ_HZ = 16000000;
+
+// -- Ignition ---------------------------------------------------------------
+constexpr uint8_t MOSFET_GATE_PIN   = 12;  // Pyro ch1 gate (HIGH = fire, default LOW = SAFE)
+constexpr uint8_t MOSFET_GATE_PIN_2 = 13;  // Pyro ch2 gate (same timing, fired simultaneously)
+// No continuity sense circuit is fitted — checkContinuity() returns CONT_GOOD.
+
+// -- Fire trigger button ----------------------------------------------------
+// Wired INPUT_PULLUP, active LOW (button between GPIO15 and GND).
+// Press once to start the countdown; press again to cancel (during countdown or warning).
+constexpr uint8_t BUTTON_PIN = 15;
+
+// -- Status indicators ------------------------------------------------------
+// !! PLACEHOLDER PINS — replace these four with your actual wiring.
+// These are the free, output-capable GPIOs left over after the ADS/SD/pyro/button
+// assignments above. Nothing else in the firmware needs to change when you edit them.
+constexpr uint8_t LED_RED_PIN   = 32;  // TODO: confirm — countdown / warning LED
+constexpr uint8_t LED_GREEN_PIN = 22;  // TODO: confirm — SAFE/IDLE status LED
+constexpr uint8_t LED_BLUE_PIN  = 23;  // TODO: confirm — init / post-burn LED
+constexpr uint8_t BUZZER_PIN    = 14;  // TODO: confirm — passive piezo buzzer (tone())
+
+// -- ADS1262 configuration --------------------------------------------------
+// 4 MHz SPI. The project's historical 2 MHz limit cannot serve 38400 SPS: one
+// 6-byte RDATA1 frame is 48 bits, which at 2 MHz costs 24 us against a 26 us
+// sample period — 92% bus occupancy with no margin for jitter. At 4 MHz the same
+// frame costs 12 us, leaving half the period free. The ADS1262 datasheet permits
+// up to 8 MHz SCLK; raise this only if the ADC harness is short and clean.
+constexpr uint32_t ADS_SPI_BAUDRATE = 4000000;
+
+constexpr float    ADS_VREF_V        = 5.22f;   // AVDD reference (= VEX, ratiometric)
+constexpr uint8_t  ADS_PGA_GAIN      = 32;      // PGA gain setting (x32)
+constexpr uint32_t ADS_DATA_RATE_SPS = 38400;   // ADS1262 maximum data rate
+
+// DRDY watchdog for the sampling loop. At 38400 SPS the period is 26 us, so 2 ms
+// is ~77 missed conversions — far past jitter, safely into "the ADC has stopped".
+constexpr uint32_t ADS_DRDY_TIMEOUT_US = 2000;
+
+// A single DRDY timeout is usually transient jitter, not a hang — the ADS1262 keeps
+// converting on its own in continuous mode. Only force a full hardwareReset()+configure()
+// after this many CONSECUTIVE misses, since the reset is a bigger disturbance than an
+// occasional missed read and needs its own settle time.
+constexpr uint8_t RESET_AFTER_N_TIMEOUTS = 5;
+
+// -- Load cell --------------------------------------------------------------
+constexpr uint16_t LOADCELL_CAPACITY_KG    = 300;
+constexpr float    LOADCELL_SENSITIVITY_MV = 2.000f;  // mV/V output at full scale
+constexpr float    LOADCELL_EXCITATION_V   = 5.22f;   // VEX — must match ADS_VREF_V (ratiometric)
+
+// Theoretical newtons-per-count, used until a real two-point calibration is stored.
+//   ADC full scale  = +/- VREF / GAIN
+//   Cell full scale = sensitivity * excitation
+constexpr float LOADCELL_CAPACITY_N = LOADCELL_CAPACITY_KG * 9.80665f;
+constexpr float ADC_FULLSCALE_V     = ADS_VREF_V / (float)ADS_PGA_GAIN;
+constexpr float LOADCELL_FS_V       = LOADCELL_SENSITIVITY_MV * LOADCELL_EXCITATION_V / 1000.0f;
+constexpr float DEFAULT_N_PER_COUNT =
+    LOADCELL_CAPACITY_N / (2147483648.0f * (LOADCELL_FS_V / ADC_FULLSCALE_V));
+
+// -- Safety defaults --------------------------------------------------------
+constexpr uint16_t DEFAULT_FIRE_PULSE_MS = 2000;  // MOSFET on-time in ms
+constexpr uint8_t  WATCHDOG_TIMEOUT_S    = 8;     // Task watchdog timeout
+
+// -- Countdown sequence -----------------------------------------------------
+constexpr uint32_t COUNTDOWN_DURATION_S = 30;  // Total countdown length (seconds)
+constexpr uint32_t WARNING_DURATION_S   = 5;   // Final warning phase (solid red + buzzer)
+
+// -- Firing & post-burn -----------------------------------------------------
+// FIRE_CAPTURE_DURATION_S: full-rate capture window starting from MOSFET on.
+// Longer than the MOSFET pulse to catch pre-ignition lag, full burn, and tail-off.
+constexpr uint32_t FIRE_CAPTURE_DURATION_S = 7;   // seconds of 38400 SPS burst data
+constexpr uint32_t POSTBURN_DURATION_S     = 20;  // seconds of post-burn monitoring
+
+// -- CSV decimation ---------------------------------------------------------
+// The ADC free-runs at 38400 SPS in every state. Only STATE_FIRING streams every
+// sample (to the binary burst file); the other states decimate into the CSV so an
+// idle stand does not grind 154 kB/s into the card forever.
+constexpr uint16_t IDLE_DECIMATE     = 384;  // 38400/384 = 100 SPS while idle/counting down
+constexpr uint16_t POSTBURN_DECIMATE = 192;  // 38400/192 = 200 SPS during post-burn
+
+// -- Burst ring buffer (RAM, between the two cores) -------------------------
+// Frames are 4096 B; the ring must be a power of two. 32 frames = 128 KB of DRAM,
+// which at 154 kB/s absorbs ~0.85 s of SD stall — roughly 3x the worst-case garbage
+// collection pause of a consumer card. Raise if you see droppedFrames in the log,
+// but watch free heap: the WROOM-32 has ~320 KB of DRAM total.
+constexpr uint32_t BURST_RING_FRAMES = 32;
+static_assert((BURST_RING_FRAMES & (BURST_RING_FRAMES - 1)) == 0,
+              "BURST_RING_FRAMES must be a power of two");
+
+// -- Task layout ------------------------------------------------------------
+// Core 0 is otherwise idle (no WiFi/BT), so the ADC task owns it outright and
+// busy-polls DRDY for minimum latency. Core 1 runs everything else.
+constexpr BaseType_t  ADC_TASK_CORE    = 0;
+constexpr BaseType_t  WORKER_TASK_CORE = 1;
+constexpr uint32_t    ADC_TASK_STACK   = 4096;
+constexpr uint32_t    SD_TASK_STACK    = 8192;
+constexpr uint32_t    STATE_TASK_STACK = 4096;
+// !! ADC_TASK_PRIO MUST STAY BELOW 22. The esp_timer service task is priority
+// ESP_TASK_TIMER_PRIO = configMAX_PRIORITIES-3 = 22 and, per this core's sdkconfig
+// (CONFIG_ESP_TIMER_TASK_AFFINITY_CPU0=y), it is pinned to core 0 — the same core as
+// the ADC task. The ADC task busy-polls DRDY and never blocks, so anything at or above
+// 22 here would starve esp_timer outright and the hardware pyro cutoff in ignition.cpp
+// would never fire. 21 keeps the ADC task above every other core-0 task while still
+// letting the cutoff (22) and the IPC task (24) preempt it.
+constexpr UBaseType_t ADC_TASK_PRIO    = 21;
+constexpr UBaseType_t STATE_TASK_PRIO  = 5;   // must preempt the SD task — owns fire timing
+constexpr UBaseType_t SD_TASK_PRIO     = 3;
+static_assert(ADC_TASK_PRIO < 22, "ADC task must not starve the esp_timer pyro cutoff");
+constexpr uint32_t    STATE_TICK_MS    = 2;   // state machine / button / LED cadence
+
+// -- State byte values ------------------------------------------------------
+constexpr uint8_t STATE_IDLE      = 0x00;  // Waiting for button press; green solid + blue 1 Hz heartbeat
+constexpr uint8_t STATE_COUNTDOWN = 0x01;  // Countdown (first 25 s); red LED 2 Hz blink
+constexpr uint8_t STATE_WARNING   = 0x02;  // Final 5 s; red LED solid, buzzer continuous
+constexpr uint8_t STATE_FIRING    = 0x03;  // Burst capture; all LEDs off, buzzer off
+constexpr uint8_t STATE_POSTBURN  = 0x04;  // Post-burn monitoring 20 s; blue solid
+
+// -- Continuity byte values (no sense circuit fitted — always CONT_GOOD) ----
+constexpr uint8_t CONT_UNKNOWN = 0x00;
+constexpr uint8_t CONT_GOOD    = 0x01;
+constexpr uint8_t CONT_OPEN    = 0x02;
+constexpr uint8_t CONT_SHORT   = 0x03;
+
+// -- ADS1262 register addresses ---------------------------------------------
+constexpr uint8_t REG_ID        = 0x00;
+constexpr uint8_t REG_POWER     = 0x01;
+constexpr uint8_t REG_INTERFACE = 0x02;
+constexpr uint8_t REG_MODE0     = 0x03;
+constexpr uint8_t REG_MODE1     = 0x04;
+constexpr uint8_t REG_MODE2     = 0x05;
+constexpr uint8_t REG_INPMUX    = 0x06;
+constexpr uint8_t REG_OFCAL0    = 0x07;
+constexpr uint8_t REG_OFCAL1    = 0x08;
+constexpr uint8_t REG_OFCAL2    = 0x09;
+constexpr uint8_t REG_FSCAL0    = 0x0A;
+constexpr uint8_t REG_FSCAL1    = 0x0B;
+constexpr uint8_t REG_FSCAL2    = 0x0C;
+constexpr uint8_t REG_IDACMUX   = 0x0D;
+constexpr uint8_t REG_IDACMAG   = 0x0E;
+constexpr uint8_t REG_REFMUX    = 0x0F;
+constexpr uint8_t REG_TDACP     = 0x10;
+constexpr uint8_t REG_TDACN     = 0x11;
+constexpr uint8_t REG_GPIOCON   = 0x12;
+constexpr uint8_t REG_GPIODIR   = 0x13;
+constexpr uint8_t REG_GPIODAT   = 0x14;
+
+// -- ADS1262 SPI commands ---------------------------------------------------
+constexpr uint8_t ADS_CMD_NOP     = 0x00;
+constexpr uint8_t ADS_CMD_RESET   = 0x06;
+constexpr uint8_t ADS_CMD_START1  = 0x08;
+constexpr uint8_t ADS_CMD_STOP1   = 0x0A;
+constexpr uint8_t ADS_CMD_RDATA1  = 0x12;
+constexpr uint8_t ADS_CMD_RREG    = 0x20;  // | (reg_addr & 0x1F)
+constexpr uint8_t ADS_CMD_WREG    = 0x40;  // | (reg_addr & 0x1F)
+constexpr uint8_t ADS_CMD_SFOCAL1 = 0x16;  // Self offset calibration (ADC1)
+
+// -- ADS1262 DATA RATE codes (MODE2 bits [3:0]) ----------------------------
+constexpr uint8_t DR_2P5   = 0x00;
+constexpr uint8_t DR_5     = 0x01;
+constexpr uint8_t DR_10    = 0x02;
+constexpr uint8_t DR_16P6  = 0x03;
+constexpr uint8_t DR_20    = 0x04;
+constexpr uint8_t DR_50    = 0x05;
+constexpr uint8_t DR_60    = 0x06;
+constexpr uint8_t DR_100   = 0x07;
+constexpr uint8_t DR_400   = 0x08;
+constexpr uint8_t DR_1200  = 0x09;
+constexpr uint8_t DR_2400  = 0x0A;
+constexpr uint8_t DR_4800  = 0x0B;
+constexpr uint8_t DR_7200  = 0x0C;
+constexpr uint8_t DR_14400 = 0x0D;
+constexpr uint8_t DR_19200 = 0x0E;
+constexpr uint8_t DR_38400 = 0x0F;   // Operational rate — ADS1262 maximum
+
+constexpr uint8_t DR_OPERATIONAL = DR_38400;  // full-rate sampling
+constexpr uint8_t DR_TARE        = DR_400;    // slow + stable for boot zeroing
+
+// -- ADS1262 PGA GAIN codes (MODE2 bits [6:4]) -----------------------------
+constexpr uint8_t GAIN_1  = 0x00;
+constexpr uint8_t GAIN_2  = 0x01;
+constexpr uint8_t GAIN_4  = 0x02;
+constexpr uint8_t GAIN_8  = 0x03;
+constexpr uint8_t GAIN_16 = 0x04;
+constexpr uint8_t GAIN_32 = 0x05;
+
+constexpr uint8_t LOADCELL_GAIN_CODE = GAIN_32;
+
+// -- ADS1262 STATUS byte bits ----------------------------------------------
+// First byte of every RDATA1 frame (INTERFACE = STATUS_ONLY). Datasheet SBAS661C
+// section 9.4.7.3.1 "Status Byte", Table 9-18 / Figure 9-45. Verified against the
+// literal datasheet text, not from memory — see the throughput_test.ino header for
+// why that mattered here.
+//
+// NOTE: the Teensy build masked (status & 0x30) as "PGA clip". Those two bits are
+// EXTCLK and REF_ALM — not the PGA alarms, which live at bits 3:1. That build's own
+// separate EXTCLK diagnostic used 0x20, which is what makes the layout unambiguous.
+// The masks below are the datasheet ones.
+constexpr uint8_t STATUS_ADC2     = 0x80;  // ADC2 data new since the last ADC2 read
+constexpr uint8_t STATUS_ADC1     = 0x40;  // ADC1 data new since the last ADC1 read —
+// !! NOT a "conversion complete" flag when reads are DRDY-gated, which is how this
+// firmware always reads. Datasheet 9.4.6 documents this bit as a SOFTWARE-POLLING
+// ALTERNATIVE to DRDY, for callers who read back-to-back with no gating at all and
+// need to detect whether they outran the ADC. Bench-testing this bit alongside DRDY
+// gating showed it reads 0 on ~99% of reads even at a verified, correct 100.6% of
+// nominal SPS with zero drops — i.e. it is not meaningful evidence of a stale or
+// duplicate sample in this firmware's access pattern. Do not wire safety or data-
+// quality logic to STATUS_ADC1; use the PGA/REF alarm bits below instead, which
+// datasheet 9.3.7-9.3.8 confirm are valid regardless of read method.
+constexpr uint8_t STATUS_EXTCLK   = 0x20;  // ADC believes it is on an external clock
+constexpr uint8_t STATUS_REF_ALM  = 0x10;  // reference voltage below ~0.4 V
+constexpr uint8_t STATUS_PGAL_ALM = 0x08;  // PGA output low alarm
+constexpr uint8_t STATUS_PGAH_ALM = 0x04;  // PGA output high alarm
+constexpr uint8_t STATUS_PGAD_ALM = 0x02;  // PGA differential output alarm
+constexpr uint8_t STATUS_RESET    = 0x01;  // set after a reset until cleared
+
+// The input has been driven outside the amplifier's linear range — the count is not
+// a trustworthy force reading.
+constexpr uint8_t STATUS_PGA_ALM_MASK = STATUS_PGAL_ALM | STATUS_PGAH_ALM | STATUS_PGAD_ALM;
+
+// -- ADS1262 INTERFACE register values -------------------------------------
+constexpr uint8_t INTERFACE_CRC_DISABLED   = 0x00;
+constexpr uint8_t INTERFACE_STATUS_ONLY    = 0x08;  // STATUS byte, no CRC (use this)
+constexpr uint8_t INTERFACE_CRC_ENABLED    = 0x04;
+constexpr uint8_t INTERFACE_STATUS_AND_CRC = 0x0C;
+
+// -- Load cell channel ADC config ------------------------------------------
+// Differential pair on AIN0(+)/AIN1(-).
+constexpr uint8_t LOADCELL_MUXP = 0x00;  // AIN0 (+)
+constexpr uint8_t LOADCELL_MUXN = 0x01;  // AIN1 (-)
+
+// REFMUX 0x24 = RMUXP(AVDD)/RMUXN(AVSS): ratiometric against VEX = 5.22 V, so
+// excitation drift cancels out. 0x00 would select the internal 2.5 V reference,
+// which configure() never enables via the POWER register.
+constexpr uint8_t LOADCELL_REFMUX = 0x24;
+
+// -- Boot tare --------------------------------------------------------------
+constexpr uint16_t ZERO_SAMPLE_COUNT = 200;   // samples averaged per tare iteration
+constexpr uint8_t  TARE_MAX_ITER     = 10;
+constexpr float    TARE_STABLE_PCT   = 0.1f;  // converged when two passes agree within +/-0.1%
+// Boot-time taring is not latency critical, and 400 SPS has a 2.5 ms period, so use
+// a generous DRDY timeout here rather than the tight full-rate one.
+constexpr uint32_t TARE_DRDY_TIMEOUT_US = 50000;
+
+// -- NVS (internal ESP32 flash) ---------------------------------------------
+// Holds the load cell calibration and a monotonic session counter, so log files are
+// named ARROW_0001 / ARROW_0002 ... instead of colliding on every boot.
+constexpr char NVS_NAMESPACE[]   = "arrow";
+constexpr char NVS_KEY_SESSION[] = "session";
+constexpr char NVS_KEY_OFFSET[]  = "cal_off";
+constexpr char NVS_KEY_SCALE[]   = "cal_scale";

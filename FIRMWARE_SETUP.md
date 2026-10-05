@@ -79,7 +79,7 @@ When changing pins:
 3. Arduino: `SD.h` is bundled with the IDE — no extra install needed
 4. MicroPython: copy `sdcard.py` from the MicroPython extras repo to the Pico root filesystem
 
-Log files are created as `ORBIT_<boot_ms>.csv` on the SD card root.
+Log files are created as `ARROW_<boot_ms>.csv` on the SD card root.
 Timestamps are relative to boot (microseconds). No RTC is present.
 
 ## 7. Related Docs

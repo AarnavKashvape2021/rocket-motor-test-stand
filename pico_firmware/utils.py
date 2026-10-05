@@ -1,4 +1,4 @@
-"""Shared utilities for ORBIT firmware."""
+"""Shared utilities for ARROW firmware."""
 
 
 def crc16(data: bytes) -> int:

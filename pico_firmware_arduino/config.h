@@ -85,7 +85,7 @@ constexpr uint16_t CONTINUITY_GOOD_MAX  = 620;
 constexpr uint16_t CONTINUITY_SHORT_MAX = 62;    // < this = SHORT circuit
 
 // ── BT / Comms ─────────────────────────────────────────────────────────────
-constexpr char     BT_DEVICE_NAME[]    = "ORBIT-TestStand";
+constexpr char     BT_DEVICE_NAME[]    = "ARROW-TestStand";
 constexpr uint8_t  PACKET_START_BYTE   = 0xAA;
 constexpr uint16_t QUEUE_DEPTH         = 512;
 

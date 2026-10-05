@@ -20,6 +20,9 @@ public:
     // Turn off all LEDs and stop the buzzer.
     void allOff();
 
+    // Blocking boot self-test: cycles R→G→B→all+beep→off. ~900 ms total.
+    void selfTest();
+
 private:
     uint8_t  _state;
     uint8_t  _continuity;

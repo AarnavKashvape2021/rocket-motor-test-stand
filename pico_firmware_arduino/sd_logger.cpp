@@ -12,7 +12,7 @@ bool SDLogger::begin() {
         return false;
     }
     char filename[32];
-    snprintf(filename, sizeof(filename), "/ORBIT_%lu.csv", millis());
+    snprintf(filename, sizeof(filename), "/ARROW_%lu.csv", millis());
     _file = SD.open(filename, FILE_WRITE);
     if (!_file) return false;
     _file.println("channel,timestamp_us,raw_counts,filtered,status,clip_flag,pga_clip");

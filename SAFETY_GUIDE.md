@@ -1,4 +1,4 @@
-# ORBIT Safety Guide
+# ARROW Safety Guide
 
 This guide documents safety-critical behavior for hardware, firmware, and operation.
 

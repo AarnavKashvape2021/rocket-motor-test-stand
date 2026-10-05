@@ -1,6 +1,6 @@
 # Desktop App Setup
 
-This guide covers setup and operation for the ORBIT desktop application in `desktop_app/`.
+This guide covers setup and operation for the ARROW desktop application in `desktop_app/`.
 
 ## 1. Environment
 

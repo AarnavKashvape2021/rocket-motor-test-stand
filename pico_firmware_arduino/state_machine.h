@@ -1,5 +1,5 @@
 #pragma once
-// state_machine.h — Top-level state machine for ORBIT test stand.
+// state_machine.h — Top-level state machine for ARROW test stand.
 // Runs on Core 0. Processes BT commands, drives all subsystems, enforces safety rules.
 // Mirrors state_machine.py exactly in state transitions and command handling.
 

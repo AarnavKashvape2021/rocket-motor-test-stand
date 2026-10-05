@@ -20,52 +20,39 @@ void LEDs::updateStatus(uint8_t state, uint8_t continuity, uint16_t batteryMv) {
 
 void LEDs::_updateLeds() {
     if (_state == STATE_IDLE) {
-        if (_continuity == CONT_GOOD) {
-            // Solid green + blue: ready to arm
-            digitalWrite(LED_RED_PIN,   LOW);
-            digitalWrite(LED_GREEN_PIN, HIGH);
-            digitalWrite(LED_BLUE_PIN,  HIGH);
-            _stopBuzzer();
-        } else {
-            // Green slow-blink: waiting for continuity
-            digitalWrite(LED_RED_PIN,   LOW);
-            digitalWrite(LED_GREEN_PIN, _blinkOn(1000, 500) ? HIGH : LOW);
-            digitalWrite(LED_BLUE_PIN,  LOW);
-            if (_continuity == CONT_SHORT) {
-                _beepRapid();  // Warn: short circuit
-            } else {
-                _stopBuzzer();
-            }
-        }
-
-    } else if (_state == STATE_ARMED) {
-        // Red fast-blink 4 Hz, blue on, slow beep
-        digitalWrite(LED_RED_PIN,   _blinkOn(250, 125) ? HIGH : LOW);
-        digitalWrite(LED_GREEN_PIN, LOW);
-        digitalWrite(LED_BLUE_PIN,  HIGH);
-        _beepSlow();
-
-    } else if (_state == STATE_FIRING) {
-        // Red solid, blue on, continuous tone
-        digitalWrite(LED_RED_PIN,   HIGH);
-        digitalWrite(LED_GREEN_PIN, LOW);
-        digitalWrite(LED_BLUE_PIN,  HIGH);
-        _beepContinuous();
-
-    } else if (_state == STATE_COOLDOWN) {
-        // Green slow-blink, blue on
+        // Green solid + blue 1 Hz heartbeat: safe, system alive
         digitalWrite(LED_RED_PIN,   LOW);
-        digitalWrite(LED_GREEN_PIN, _blinkOn(1000, 500) ? HIGH : LOW);
-        digitalWrite(LED_BLUE_PIN,  HIGH);
+        digitalWrite(LED_GREEN_PIN, HIGH);
+        digitalWrite(LED_BLUE_PIN,  _blinkOn(1000, 500) ? HIGH : LOW);
         _stopBuzzer();
 
-    } else if (_state == STATE_FAULT) {
-        // Red/green alternating fast-blink, rapid beep
-        bool redOn = _blinkOn(200, 100);
-        digitalWrite(LED_RED_PIN,   redOn ? HIGH : LOW);
-        digitalWrite(LED_GREEN_PIN, redOn ? LOW  : HIGH);
+    } else if (_state == STATE_COUNTDOWN) {
+        // Red 2 Hz blink: countdown running (first 15 s)
+        digitalWrite(LED_RED_PIN,   _blinkOn(1000, 500) ? HIGH : LOW);
+        digitalWrite(LED_GREEN_PIN, LOW);
         digitalWrite(LED_BLUE_PIN,  LOW);
-        _beepRapid();
+        _stopBuzzer();
+
+    } else if (_state == STATE_WARNING) {
+        // Red solid + continuous buzzer: final 5 s
+        digitalWrite(LED_RED_PIN,   HIGH);
+        digitalWrite(LED_GREEN_PIN, LOW);
+        digitalWrite(LED_BLUE_PIN,  LOW);
+        _beepContinuous();
+
+    } else if (_state == STATE_FIRING) {
+        // All off during burst capture
+        digitalWrite(LED_RED_PIN,   LOW);
+        digitalWrite(LED_GREEN_PIN, LOW);
+        digitalWrite(LED_BLUE_PIN,  LOW);
+        _stopBuzzer();
+
+    } else if (_state == STATE_POSTBURN) {
+        // Blue solid: post-burn monitoring in progress
+        digitalWrite(LED_RED_PIN,   LOW);
+        digitalWrite(LED_GREEN_PIN, LOW);
+        digitalWrite(LED_BLUE_PIN,  HIGH);
+        _stopBuzzer();
     }
 }
 
@@ -104,6 +91,24 @@ void LEDs::_beepRapid() {
 
 void LEDs::_stopBuzzer() {
     noTone(BUZZER_PIN);
+}
+
+void LEDs::selfTest() {
+    // R
+    digitalWrite(LED_RED_PIN, HIGH); delay(1000);
+    digitalWrite(LED_RED_PIN, LOW);
+    // G
+    digitalWrite(LED_GREEN_PIN, HIGH); delay(1000);
+    digitalWrite(LED_GREEN_PIN, LOW);
+    // B
+    digitalWrite(LED_BLUE_PIN, HIGH); delay(1000);
+    digitalWrite(LED_BLUE_PIN, LOW);
+    // All on + beep (2 s)
+    digitalWrite(LED_RED_PIN,   HIGH);
+    digitalWrite(LED_GREEN_PIN, HIGH);
+    digitalWrite(LED_BLUE_PIN,  HIGH);
+    tone(BUZZER_PIN, 2000); delay(2000); noTone(BUZZER_PIN);
+    allOff();
 }
 
 void LEDs::allOff() {

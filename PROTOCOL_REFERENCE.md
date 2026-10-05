@@ -1,4 +1,4 @@
-# ORBIT Protocol Reference
+# ARROW Protocol Reference
 
 This document defines the packet protocol between firmware and desktop app.
 

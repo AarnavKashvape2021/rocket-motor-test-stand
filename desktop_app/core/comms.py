@@ -1,12 +1,11 @@
 """
-Serial communication thread for desktop app.
-Connects to Pico via Bluetooth Classic SPP (Windows virtual COM port).
+Bluetooth serial communication thread for desktop app.
+Connects to the ESP32-CAM Bluetooth bridge (ARROW-TestStand) via a COM port.
 Runs in a background QThread. Emits Qt signals for received packets.
 Handles packet framing, CRC validation, and ACK tracking.
 """
 import struct
 import serial
-import serial.tools.list_ports
 from PyQt6.QtCore import QThread, pyqtSignal
 from core.config_shared import *
 
@@ -71,27 +70,18 @@ def parse_data_payload(payload: bytes) -> dict | None:
     return None
 
 
-def list_bt_ports() -> list[str]:
-    """List available COM ports (BT SPP connections)."""
-    ports = []
-    for port_info in serial.tools.list_ports.comports():
-        if 'Bluetooth' in port_info.description or 'COM' in port_info.port:
-            ports.append(port_info.port)
-    return ports
-
-
 class CommsThread(QThread):
-    """Serial communication thread running in background."""
+    """Bluetooth serial communication thread running in background."""
 
     # Qt signals emitted when packets are received
-    packet_received = pyqtSignal(int, int, bytes)  # (seq, pkt_type, payload)
-    connection_changed = pyqtSignal(bool)           # (connected)
-    status_updated = pyqtSignal(dict)               # (status_dict)
+    packet_received    = pyqtSignal(int, int, bytes)  # (seq, pkt_type, payload)
+    connection_changed = pyqtSignal(bool)              # (connected)
 
-    def __init__(self, port: str):
+    def __init__(self, port: str, baud: int = BT_BAUD_RATE):
         super().__init__()
         self.port = port
-        self.serial_port = None
+        self.baud = baud
+        self._serial = None
         self._running = False
         self._rx_buffer = bytearray()
         self._seq_counter = 0
@@ -99,31 +89,37 @@ class CommsThread(QThread):
     def run(self) -> None:
         """Main thread loop."""
         try:
-            self.serial_port = serial.Serial(self.port, baudrate=115200, timeout=1)
+            self._serial = serial.Serial(self.port, self.baud, timeout=1.0)
             self._running = True
             self.connection_changed.emit(True)
 
             while self._running:
-                if self.serial_port.in_waiting > 0:
-                    data = self.serial_port.read(self.serial_port.in_waiting)
-                    self._rx_buffer.extend(data)
-
-                self._process_rx_buffer()
-                self.msleep(10)
+                try:
+                    data = self._serial.read(4096)
+                    if data:
+                        self._rx_buffer.extend(data)
+                        self._process_rx_buffer()
+                except serial.SerialTimeoutException:
+                    pass  # read timeout; loop again
+                except serial.SerialException:
+                    break
 
         except Exception as e:
             print(f"Comms error: {e}")
         finally:
             self._running = False
-            if self.serial_port:
-                self.serial_port.close()
+            if self._serial and self._serial.is_open:
+                try:
+                    self._serial.close()
+                except serial.SerialException:
+                    pass
+                self._serial = None
             self.connection_changed.emit(False)
 
     def _process_rx_buffer(self) -> None:
         """Parse complete packets from rx_buffer."""
         while len(self._rx_buffer) >= 7:
             if self._rx_buffer[0] != PACKET_START_BYTE:
-                # Scan for the next start byte in one O(N) pass
                 idx = self._rx_buffer.find(PACKET_START_BYTE, 1)
                 if idx == -1:
                     self._rx_buffer.clear()
@@ -135,18 +131,15 @@ class CommsThread(QThread):
             total_len = 7 + pkt_len
 
             if len(self._rx_buffer) < total_len:
-                break  # wait for more data
+                break
 
             pkt_data = bytes(self._rx_buffer[:total_len])
             del self._rx_buffer[:total_len]
 
-            # Verify CRC
             body = pkt_data[:5 + pkt_len]
             received_crc = (pkt_data[6 + pkt_len] << 8) | pkt_data[5 + pkt_len]
-            calculated_crc = crc16(body)
-
-            if calculated_crc != received_crc:
-                continue  # CRC mismatch; packet already consumed, continue scanning
+            if crc16(body) != received_crc:
+                continue
 
             seq = (pkt_data[1] << 8) | pkt_data[2]
             pkt_type = pkt_data[3]
@@ -155,29 +148,26 @@ class CommsThread(QThread):
             self.packet_received.emit(seq, pkt_type, payload)
 
     def send_command(self, pkt_type: int, payload: bytes) -> None:
-        """
-        Send a command to Pico.
-
-        Args:
-            pkt_type: packet type
-            payload: payload bytes
-        """
-        if not self.serial_port or not self.serial_port.is_open:
+        """Send a command packet over the serial port."""
+        if not self._serial or not self._serial.is_open:
             return
-
         pkt = self._build_packet(pkt_type, payload)
         try:
-            self.serial_port.write(pkt)
+            self._serial.write(pkt)
         except Exception as e:
             print(f"Send error: {e}")
 
     def _build_packet(self, pkt_type: int, payload: bytes) -> bytes:
-        """Build a packet with framing and CRC."""
         seq = self._seq_counter
         self._seq_counter = (self._seq_counter + 1) & 0xFFFF
         return build_packet(pkt_type, payload, seq=seq)
 
     def stop(self) -> None:
-        """Stop the thread."""
+        """Stop the thread and close the serial port."""
         self._running = False
+        if self._serial and self._serial.is_open:
+            try:
+                self._serial.cancel_read()
+            except Exception:
+                pass
         self.wait()

@@ -1,26 +1,27 @@
 #pragma once
 // comms.h — UART-to-ESP32-CAM communication layer for Teensy 4.1.
-// Packets are sent/received over Serial1 (pins 0/1) at UART_ESP32_BAUD.
-// The ESP32-CAM bridges these packets transparently to Bluetooth Classic SPP.
-// Connection state is read from BT_CONN_PIN (GPIO from ESP32-CAM).
+// Packets are sent/received over Serial3 (pins 14/15) at UART_ESP32_BAUD.
+// The ESP32-CAM bridges these packets transparently via WiFi TCP (port 8888).
+// Connection state is read from BT_CONN_PIN (pin 16, driven by ESP32-CAM).
 //
 // Packet wire format (identical to desktop_app/core/comms.py):
 //   [0xAA][SEQ_H][SEQ_L][TYPE][LEN][...PAYLOAD...][CRC_L][CRC_H]
 //   CRC-16/CCITT over all bytes from 0xAA through end of payload (inclusive).
 //   CRC is sent little-endian on the wire: CRC_L first, then CRC_H.
 //   All multi-byte payload fields are little-endian.
+//
+// ESP32 debug forwarding:
+//   The ESP32 sends ASCII debug lines prefixed with '#' over the UART.
+//   _drainSerial() intercepts these and prints [ESP] ... to USB Serial (Serial).
+//   These bytes never enter the packet ring buffer.
 
 #include <Arduino.h>
 #include "config.h"
 #include "crc16.h"
 
-// Maximum supported payload size (must fit in RX ring buffer between framing bytes)
-constexpr uint8_t MAX_PAYLOAD_LEN = 64;
+constexpr uint8_t  MAX_PAYLOAD_LEN = 64;
+constexpr uint16_t RX_BUF_SIZE     = 256;
 
-// Internal RX ring buffer capacity (bytes)
-constexpr uint16_t RX_BUF_SIZE = 256;
-
-// Parsed inbound packet
 struct InPacket {
     uint16_t seq;
     uint8_t  type;
@@ -30,42 +31,33 @@ struct InPacket {
 
 class BTComms {
 public:
-    BTComms() : _seqCounter(0), _rxHead(0), _rxTail(0), _connected(false) {}
+    BTComms() : _seqCounter(0), _rxHead(0), _rxTail(0), _connected(false),
+                _espDbgIdx(0), _espDbgActive(false) {}
 
-    // Start Serial1 UART to ESP32-CAM and configure BT_CONN_PIN input.
     void begin();
-
-    // Returns true if a client is currently connected.
     bool isConnected();
 
-    // Read any available bytes from SerialBT into the internal RX ring buffer,
-    // then scan for a complete, CRC-valid packet.
-    // Returns true and fills `out` if a valid packet was found, false otherwise.
+    // Drain Serial3 and forward any ESP32 '#'-prefixed debug lines to USB Serial.
+    // Call unconditionally every loop() iteration — does not require isConnected().
+    void tick();
+
     bool recvPacket(InPacket& out);
-
-    // Build and send a packet via BT.
-    // payload may be nullptr if payloadLen == 0.
     void sendPacket(uint8_t pktType, const uint8_t* payload, uint8_t payloadLen);
-
-    // Convenience overload for zero-payload packets.
     void sendPacket(uint8_t pktType) { sendPacket(pktType, nullptr, 0); }
 
 private:
     uint16_t _seqCounter;
-
-    // Linear receive buffer — packets are short and arrive infrequently.
     uint8_t  _rxBuf[RX_BUF_SIZE];
-    uint16_t _rxHead;  // Next write position
-    uint16_t _rxTail;  // Next read/parse position
+    uint16_t _rxHead;
+    uint16_t _rxTail;
     bool     _connected;
 
-    // Drain bytes from Serial1 into _rxBuf.
+    // ESP32 debug line accumulator
+    char     _espDbgBuf[128];
+    uint8_t  _espDbgIdx;
+    bool     _espDbgActive;
+
     void _drainSerial();
-
-    // Try to parse one complete packet starting at _rxTail.
-    // Returns true and fills `out` on success; advances _rxTail past the packet.
     bool _tryParse(InPacket& out);
-
-    // Discard the oldest byte in the buffer (called when 0xAA sync search advances).
     void _discardByte();
 };

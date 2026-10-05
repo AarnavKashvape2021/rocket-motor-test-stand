@@ -1,4 +1,4 @@
-// state_machine.cpp — ORBIT test stand state machine implementation.
+// state_machine.cpp — ARROW test stand state machine implementation.
 // Mirrors state_machine.py exactly. All state transitions, BT dropout logic,
 // arm timeout, and command handling are preserved.
 

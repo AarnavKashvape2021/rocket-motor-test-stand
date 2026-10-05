@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Extend the ORBIT firmware from single-channel load cell acquisition to dual-channel (load cell + pressure) with SD card logging, DRDY interrupt, ADS1262 STATUS byte, filter pipeline (median + IIR), SYOCAL/chop, and all three requirement tiers — for both Arduino (primary) and MicroPython targets.
+**Goal:** Extend the ARROW firmware from single-channel load cell acquisition to dual-channel (load cell + pressure) with SD card logging, DRDY interrupt, ADS1262 STATUS byte, filter pipeline (median + IIR), SYOCAL/chop, and all three requirement tiers — for both Arduino (primary) and MicroPython targets.
 
 **Architecture:** Option A — extend existing module boundaries, add two new focused modules (`sampler`, `sd_logger`). `ads1262` stays as pure hardware driver. `sampler` owns channel alternation and the filter pipeline. `sd_logger` owns RAM buffering and SD flush.
 
@@ -1368,7 +1368,7 @@ Expected: `ModuleNotFoundError: No module named 'sd_logger'`
 
 ```python
 """
-SD card logger for ORBIT test stand.
+SD card logger for ARROW test stand.
 Buffers SampleRecords in RAM and flushes to SD card every SD_FLUSH_INTERVAL samples.
 Event rows (e.g. IGNITION) are written immediately without buffering.
 """
@@ -1397,7 +1397,7 @@ class SDLogger:
         uos.mount(sd, '/sd')
 
         import time
-        filename = f"/sd/ORBIT_{time.ticks_ms()}.csv"
+        filename = f"/sd/ARROW_{time.ticks_ms()}.csv"
         self._file = open(filename, 'w')
         self._file.write(self.CSV_HEADER)
         self._file.flush()
@@ -1465,7 +1465,7 @@ git commit -m "feat(upy): sd_logger — RAM buffer, auto-flush, event log, grace
 
 ```cpp
 #pragma once
-// sd_logger.h — SD card buffered logger for ORBIT.
+// sd_logger.h — SD card buffered logger for ARROW.
 // Buffers SampleRecords in RAM, flushes to SD every SD_FLUSH_INTERVAL samples.
 // Event rows (IGNITION etc.) are written and flushed immediately.
 //
@@ -1523,7 +1523,7 @@ bool SDLogger::begin() {
         return false;
     }
     char filename[32];
-    snprintf(filename, sizeof(filename), "/ORBIT_%lu.csv", millis());
+    snprintf(filename, sizeof(filename), "/ARROW_%lu.csv", millis());
     _file = SD.open(filename, FILE_WRITE);
     if (!_file) return false;
     _file.println("channel,timestamp_us,raw_counts,filtered,status,clip_flag,pga_clip");
@@ -2221,7 +2221,7 @@ Add SD card setup section:
 3. Arduino: `SD.h` is bundled with the IDE — no extra install needed
 4. MicroPython: copy `sdcard.py` from the MicroPython extras repo to the Pico root filesystem
 
-Log files are created as `ORBIT_<boot_ms>.csv` on the SD card root.
+Log files are created as `ARROW_<boot_ms>.csv` on the SD card root.
 Timestamps are relative to boot (microseconds). No RTC is present.
 ```
 

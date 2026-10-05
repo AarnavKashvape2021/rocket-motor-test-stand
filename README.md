@@ -1,6 +1,6 @@
-# ORBIT Motor Test Stand
+# ARROW Motor Test Stand
 
-ORBIT is a dual-target rocket motor test stand platform:
+ARROW is a dual-target rocket motor test stand platform:
 - Pico firmware for safety-critical sampling and ignition control
 - Desktop Qt app for operation, live plotting, and result export
 

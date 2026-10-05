@@ -16,14 +16,18 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 from PyQt6.QtCore import QTimer
+from core.analysis import run_full_analysis
 from core.comms import CommsThread, parse_data_payload
 from core.config_shared import (
     PKT_DATA,
     PKT_STATUS,
+    PKT_THERMAL,
+    PKT_THERMAL_LEN,
     CMD_TARE,
     CMD_ARM,
     CMD_FIRE,
     CMD_DISARM,
+    CMD_GET_CALIB,
     STATE_IDLE,
     STATE_ARMED,
     STATE_FIRING,
@@ -33,6 +37,8 @@ from core.config_shared import (
     CONT_GOOD,
     CONT_OPEN,
     CONT_SHORT,
+    PKT_DATA_CH_LOADCELL,
+    PKT_DATA_CH_STRAIN,
     state_label,
     continuity_label,
 )
@@ -49,7 +55,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("ORBIT Motor Test Stand")
+        self.setWindowTitle("ARROW Motor Test Stand")
         self.setGeometry(100, 100, 1200, 800)
         self.setObjectName("mainWindow")
 
@@ -60,6 +66,7 @@ class MainWindow(QMainWindow):
         # Cached state from incoming packets — updated by packets, read by timer
         self._connected = False
         self._latest_state = STATE_IDLE
+        self._prev_state = STATE_IDLE
         self._latest_continuity = CONT_UNKNOWN
         self._latest_battery_mv = 0
         self._latest_arm_remaining_s = 0
@@ -82,7 +89,7 @@ class MainWindow(QMainWindow):
 
         title_stack = QVBoxLayout()
         title_stack.setSpacing(2)
-        title_label = QLabel("ORBIT Motor Test Stand")
+        title_label = QLabel("ARROW Motor Test Stand")
         title_label.setObjectName("titleLabel")
         subtitle_label = QLabel("Live monitoring, safe ignition control, and post-test review")
         subtitle_label.setObjectName("subtitleLabel")
@@ -419,14 +426,28 @@ class MainWindow(QMainWindow):
                 background: #243244;
                 border-color: #33475e;
             }
+            QFrame#thermalRow {
+                background: #111a24;
+                border: 1px solid #243244;
+                border-radius: 10px;
+            }
+            QLabel#thermalChip {
+                background: #18212c;
+                color: #c7d4e3;
+                border: 1px solid #2a394a;
+                border-radius: 999px;
+                padding: 5px 12px;
+                font-size: 9.5pt;
+                font-weight: 600;
+            }
             """
         )
 
-    def _on_connect_requested(self, port: str) -> None:
+    def _on_connect_requested(self, port: str, baud: int) -> None:
         if self.comms_thread and self.comms_thread.isRunning():
             self.comms_thread.stop()
 
-        self.comms_thread = CommsThread(port)
+        self.comms_thread = CommsThread(port, baud)
         self.comms_thread.connection_changed.connect(self._on_connection_changed)
         self.comms_thread.packet_received.connect(self._on_packet_received)
         self.comms_thread.start()
@@ -437,8 +458,16 @@ class MainWindow(QMainWindow):
             self.comms_thread = None
 
     def _on_connection_changed(self, connected: bool) -> None:
-        """Store connection state; UI update happens in the 30 Hz timer."""
+        """Store connection state; drive connect_panel and arm_panel immediately."""
         self._connected = connected
+        if connected:
+            self.connect_panel.set_connected(self.connect_panel._pending_address)
+            # Request calibration immediately — generates initial TCP activity so the
+            # ESP32 activity-timeout doesn't fire before the Teensy starts sending data
+            if self.comms_thread:
+                self.comms_thread.send_command(CMD_GET_CALIB, b'')
+        else:
+            self.connect_panel.set_disconnected()
         self.arm_panel.update_status(
             self._latest_state, self._latest_continuity, connected=connected
         )
@@ -448,9 +477,21 @@ class MainWindow(QMainWindow):
         if pkt_type == PKT_DATA:
             parsed = parse_data_payload(payload)
             if parsed is None:
-                return  # unrecognised payload length — drop silently
-            self.data_buffer.append(parsed['timestamp_us'], parsed['raw_counts'], self.calibration)
+                return
+            ch = parsed['channel']
+            if ch == PKT_DATA_CH_LOADCELL:
+                # filtered = zero-corrected IIR counts; scale converts to N
+                force_n = parsed['filtered'] * self.calibration['scale']
+                self.data_buffer.append_thrust(parsed['timestamp_us'], force_n)
+            elif ch == PKT_DATA_CH_STRAIN:
+                # filtered already converted to Pa by firmware
+                self.data_buffer.append_pressure(parsed['timestamp_us'], parsed['filtered'])
             self._latest_state = parsed['state']
+
+        elif pkt_type == PKT_THERMAL:
+            if len(payload) == PKT_THERMAL_LEN:
+                obj, amb, therm = struct.unpack('<fff', payload)
+                self.data_buffer.update_thermal(obj, amb, therm)
 
         elif pkt_type == PKT_STATUS:
             if len(payload) != 7:
@@ -472,6 +513,15 @@ class MainWindow(QMainWindow):
         # Update header chips
         state = self._latest_state
         continuity = self._latest_continuity
+
+        # Trigger analysis on FIRING → COOLDOWN transition (fire complete)
+        if self._prev_state == STATE_FIRING and state == STATE_COOLDOWN:
+            ts, fn = self.data_buffer.get_all()
+            if len(ts) > 0:
+                analysis = run_full_analysis(ts, fn)
+                self.results_panel.display_results(analysis, ts, fn)
+                self.tabs.setCurrentWidget(self.results_panel)
+        self._prev_state = state
 
         if self._connected:
             self.connection_chip.setText("Connected")

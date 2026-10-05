@@ -1,11 +1,11 @@
 #pragma once
-// calibration.h — Two-point linear load cell calibration stored to LittleFS.
+// calibration.h — Two-point linear load cell calibration stored to SD card.
 // File path: /cal.json  (same path as MicroPython version)
 // JSON schema: { "offset": <int32>, "scale_x1e9": <int32> }
 // scale is stored multiplied by 1e9 to avoid float serialization loss,
 // identical to the CMD_SET_CALIB / CMD_GET_CALIB wire protocol.
 //
-// Requires: LittleFS (built into Earle Philhower arduino-pico).
+// Requires: SdFat (Teensy 4.1 built-in SDIO slot via flash_store.h).
 
 #include <Arduino.h>
 #include "config.h"
