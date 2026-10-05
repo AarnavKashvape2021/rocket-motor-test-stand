@@ -119,7 +119,8 @@ void writeReg(uint8_t reg, uint8_t val) {
 }
 
 void configureADC() {
-    writeReg(REG_INTERFACE, 0x08);                       // STATUS byte, no CRC
+    writeReg(REG_INTERFACE, 0x04);                       // STATUS byte on, no checksum (Table 9-37;
+                                                         // 0x08 = TIMEOUT, status OFF -> data shifted)
     writeReg(REG_MODE0, 0x00);                           // no chop, no delay
     writeReg(REG_MODE1, 0x00);                           // sinc1 filter
     writeReg(REG_MODE2, (uint8_t)((GAIN_32 << 4) | DR_1200));

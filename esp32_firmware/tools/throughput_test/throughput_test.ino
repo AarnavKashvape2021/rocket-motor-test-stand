@@ -58,6 +58,10 @@
 // pattern. It has been removed from the pass/fail logic below. See the matching note
 // on STATUS_ADC1 in esp32_firmware/config.h.
 //
+// !! 2026-10: that "reads 0" observation is VOID. INTERFACE was written 0x08, which
+// disables the status byte, so rx[1] was the data MSB, not STATUS (and the sticky
+// REF/PGA alarms below were data bits too). Now 0x04; re-measure before trusting it.
+//
 // Ringing-induced duplicates in ISR mode are now inferred instead from two things
 // that ARE valid regardless of read method: spuriousWakes (task woke but DRDY had
 // already gone back high — a directly-observed pin condition) and possibleDupValue
@@ -322,7 +326,9 @@ void setup() {
     SPI.begin(SCK_PIN, MISO_PIN, MOSI_PIN, -1);   // CS driven by hand
     SPI.beginTransaction(SPISettings(ADS_SPI_HZ, MSBFIRST, SPI_MODE1));
 
-    writeRegister(0x02, 0x08);                             // INTERFACE: STATUS byte on
+    writeRegister(0x02, 0x04);                             // INTERFACE: STATUS byte on, no checksum
+                                                           // (0x08 was TIMEOUT with STATUS OFF —
+                                                           //  datasheet Table 9-37)
     writeRegister(0x03, 0x00);                             // MODE0: no chop, no delay
     writeRegister(0x04, 0x00);                             // MODE1: sinc1 (NOT the FIR default)
     writeRegister(0x05, (GAIN_CODE << 4) | DR_CODE);       // MODE2: gain high, rate low

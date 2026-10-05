@@ -4,9 +4,9 @@
 // Single channel: load cell differential pair on AIN0(+)/AIN1(-), PGA gain 32,
 // 38400 SPS (the part's maximum), sinc1 filter, ratiometric AVDD/AVSS reference.
 //
-// INTERFACE = 0x08 (STATUS_ONLY). The CRC bit has no effect on this chip.
+// INTERFACE = 0x04 (STATUS byte on, checksum off; datasheet Table 9-37).
 // RDATA1 response: [STATUS][D3][D2][D1][D0] = 5 bytes, so the full frame including
-// the command byte is 6 bytes.
+// the command byte is 6 bytes. config.h static_asserts that INTERFACE matches this.
 //
 // TWO READ PATHS
 // --------------

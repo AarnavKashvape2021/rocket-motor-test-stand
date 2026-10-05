@@ -423,9 +423,16 @@ void setup() {
     // Register read-back: confirms the gain/rate actually landed on the chip rather
     // than being assumed. MODE2 field order (gain high, rate low) is the exact bug
     // that silently ran the Teensy build at 50 SPS with the PGA bypassed.
+    const uint8_t iface = adc.readReg(REG_INTERFACE);
     const uint8_t mode1 = adc.readReg(REG_MODE1);
     const uint8_t mode2 = adc.readReg(REG_MODE2);
     const uint8_t expect2 = (uint8_t)((LOADCELL_GAIN_CODE << 4) | DR_OPERATIONAL);
+    Serial.printf("[ADC] INTERFACE=0x%02X (expect 0x%02X — STATUS byte on, no checksum)\n",
+                  iface, INTERFACE_STATUS_ONLY);
+    if (iface != INTERFACE_STATUS_ONLY) {
+        // Every sample would be misaligned by a byte — the static-fire-2 failure mode.
+        Serial.println("[ADC] !! INTERFACE mismatch — sample framing is WRONG, data is garbage");
+    }
     Serial.printf("[ADC] MODE1=0x%02X (expect 0x00 — sinc1)\n", mode1);
     Serial.printf("[ADC] MODE2=0x%02X (expect 0x%02X — gain 32, 38400 SPS)\n", mode2, expect2);
     if (mode2 != expect2) {

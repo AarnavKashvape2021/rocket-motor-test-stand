@@ -285,15 +285,11 @@ constexpr uint8_t LOADCELL_GAIN_CODE = GAIN_32;
 // The masks below are the datasheet ones.
 constexpr uint8_t STATUS_ADC2     = 0x80;  // ADC2 data new since the last ADC2 read
 constexpr uint8_t STATUS_ADC1     = 0x40;  // ADC1 data new since the last ADC1 read —
-// !! NOT a "conversion complete" flag when reads are DRDY-gated, which is how this
-// firmware always reads. Datasheet 9.4.6 documents this bit as a SOFTWARE-POLLING
-// ALTERNATIVE to DRDY, for callers who read back-to-back with no gating at all and
-// need to detect whether they outran the ADC. Bench-testing this bit alongside DRDY
-// gating showed it reads 0 on ~99% of reads even at a verified, correct 100.6% of
-// nominal SPS with zero drops — i.e. it is not meaningful evidence of a stale or
-// duplicate sample in this firmware's access pattern. Do not wire safety or data-
-// quality logic to STATUS_ADC1; use the PGA/REF alarm bits below instead, which
-// datasheet 9.3.7-9.3.8 confirm are valid regardless of read method.
+// The earlier bench finding that this bit "reads 0 on ~99% of DRDY-gated reads" was
+// taken with INTERFACE = 0x08, i.e. with the status byte disabled. The byte read
+// was the data MSB, not STATUS, so that finding (and every alarm count from those
+// builds) is void. Per datasheet 9.4.7.2 a DRDY-gated read should see ADC1 = 1.
+// Re-verify on the bench before wiring any data-quality logic to it.
 constexpr uint8_t STATUS_EXTCLK   = 0x20;  // ADC believes it is on an external clock
 constexpr uint8_t STATUS_REF_ALM  = 0x10;  // reference voltage below ~0.4 V
 constexpr uint8_t STATUS_PGAL_ALM = 0x08;  // PGA output low alarm
@@ -305,11 +301,26 @@ constexpr uint8_t STATUS_RESET    = 0x01;  // set after a reset until cleared
 // a trustworthy force reading.
 constexpr uint8_t STATUS_PGA_ALM_MASK = STATUS_PGAL_ALM | STATUS_PGAH_ALM | STATUS_PGAD_ALM;
 
-// -- ADS1262 INTERFACE register values -------------------------------------
-constexpr uint8_t INTERFACE_CRC_DISABLED   = 0x00;
-constexpr uint8_t INTERFACE_STATUS_ONLY    = 0x08;  // STATUS byte, no CRC (use this)
-constexpr uint8_t INTERFACE_CRC_ENABLED    = 0x04;
-constexpr uint8_t INTERFACE_STATUS_AND_CRC = 0x0C;
+// -- ADS1262 INTERFACE register (02h) --------------------------------------
+// Datasheet SBAS661C Table 9-37: bits[7:4] reserved, bit3 TIMEOUT, bit2 STATUS,
+// bits[1:0] CRC (00 off, 01 checksum, 10 CRC-8). Reset value 05h.
+constexpr uint8_t INTERFACE_TIMEOUT_BIT = 0x08;  // SPI auto time-out — NOT the status byte
+constexpr uint8_t INTERFACE_STATUS_BIT  = 0x04;  // prepend the STATUS byte to RDATA1 data
+constexpr uint8_t INTERFACE_CRC_MASK    = 0x03;  // append a checksum/CRC byte when nonzero
+// STATUS byte, no checksum, no time-out = 0x04 (use this). It was 0x08 until
+// 2026-10, which is TIMEOUT with the status byte OFF: every read was shifted one
+// byte, so "status" was really the data MSB and raw counts were the true value << 8
+// (wrapping every 2^24 counts). That is the static-fire-2 "clipping" and alarms.
+constexpr uint8_t INTERFACE_STATUS_ONLY = INTERFACE_STATUS_BIT;
+
+// Bytes clocked per RDATA1 read: opcode + [STATUS] + 4 data + [checksum] (Figure 9-44).
+// readStreaming() and readData() decode exactly [opcode][STATUS][D1][D2][D3][D4].
+constexpr uint8_t RDATA1_FRAME_BYTES =
+    1 + ((INTERFACE_STATUS_ONLY & INTERFACE_STATUS_BIT) ? 1 : 0) + 4 +
+    ((INTERFACE_STATUS_ONLY & INTERFACE_CRC_MASK) ? 1 : 0);
+static_assert(RDATA1_FRAME_BYTES == 6,
+              "INTERFACE must enable the STATUS byte and disable the checksum: the "
+              "ADS1262 read path decodes [opcode][STATUS][D1..D4]");
 
 // -- Load cell channel ADC config ------------------------------------------
 // Differential pair on AIN0(+)/AIN1(-).

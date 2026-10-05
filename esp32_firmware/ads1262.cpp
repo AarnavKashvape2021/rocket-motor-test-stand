@@ -79,7 +79,7 @@ uint8_t ADS1262::_readReg(uint8_t reg) {
 }
 
 void ADS1262::configure() {
-    // INTERFACE: STATUS byte only (0x08). The CRC bit is ineffective on this chip.
+    // INTERFACE: STATUS byte on, checksum off (0x04) — the frame the read paths decode.
     _writeReg(REG_INTERFACE, INTERFACE_STATUS_ONLY);
 
     // MODE0: per datasheet Table 9-38, CHOP is bits[5:4]. Leave chop off and DELAY
