@@ -1,94 +1,41 @@
-# ARROW Safety Guide
+# ARROW Safety Guide: Teensy 4.1 (frozen archive)
 
-This guide documents safety-critical behavior for hardware, firmware, and operation.
+> **SAFETY:** Treat both pyro channels as live energy hardware at all times. This branch is a frozen archive; see README "Known issues" before using it for a real test.
 
-> **SAFETY:** Treat the igniter channel as live energy hardware at all times.
+## Fail-safe design
 
-## Safety Model
+- **Gates default LOW.** `Ignition::begin()` writes LOW before `pinMode(OUTPUT)` on both gates (pins 23 and 22). External 10 kΩ pull-downs hold the gates LOW during boot, reset, and after a watchdog reset.
+- **No re-entrant fire.** `Ignition::fire()` returns immediately if a pulse is already active, so a pulse cannot be extended.
+- **Pulse end is software-timed.** `Ignition::update()` (called from the state machine every loop) lowers the gates after `DEFAULT_FIRE_PULSE_MS` (2000 ms). There is no hardware-timer backup. A hung loop is caught only by the 8 s hardware watchdog.
+- **Abort.** A second button press during COUNTDOWN or WARNING cancels the sequence. Once FIRING starts it cannot be cancelled from the button.
+- **No continuity sensing.** No sense circuit is fitted; the firmware always reports `CONT_GOOD`. Check igniter continuity by hand with a meter **before** connecting the firing supply.
 
-The system is designed around fail-safe defaults:
+## Hardware requirements
 
-- Ignition output defaults LOW at startup.
-- Firing is only allowed from the armed state.
-- Timeout, disconnect, watchdog, and exception paths must return to safe state.
+1. A physical pull-down resistor on every MOSFET gate.
+2. Separate the igniter power path from logic power. Use a single-point ground, with the igniter return kept off the ADC ground.
+3. Keep the igniter disconnected during all bench work and firmware flashing.
 
-## Hardware Safety Requirements
+## Operational checklist
 
-1. MOSFET gate must have a physical pull-down resistor.
-2. Logic and igniter power paths must be controlled and clearly separated.
-3. Igniter wiring must be disconnected during bench development.
-4. Grounding should use a defined single-point strategy per [Hardware Ref.md](Hardware%20Ref.md).
+**Before power**
+1. Confirm the gate pull-downs are populated.
+2. Igniter disconnected; firing supply off.
 
-## Firmware Safety Behaviors
+**Before pressing the button**
+1. Confirm the boot log shows ADC OK, SD OK and the expected MODE2 read-back.
+2. Confirm the stand is in IDLE (green solid, blue heartbeat).
+3. Clear the area. Only the operator remains, at a safe distance with a clear line of sight.
+4. Connect the igniter last, then enable the firing supply.
 
-### Gate Default
+**During the countdown**
+- To abort, press the button again before FIRING (red solid + buzzer is the last 5 s).
 
-- `pico_firmware/ignition.py` initializes MOSFET gate LOW.
+**After the test**
+1. Wait for POSTBURN to finish and IDLE to return.
+2. Disable the firing supply and disconnect the igniter before approaching.
+3. Recover the SD card and log any anomalies.
 
-### Force-safe API
+## Change control
 
-- `Ignition.force_safe()` immediately disables firing.
-- Force-safe behavior is expected in fault and emergency paths.
-
-### State Gating
-
-- Arm only from `STATE_IDLE`.
-- Fire only from `STATE_ARMED`.
-- Disarm from armed/cooldown returns to idle.
-
-### Continuity Classification
-
-Continuity input is classified as:
-- `CONT_GOOD`
-- `CONT_OPEN`
-- `CONT_SHORT`
-- `CONT_UNKNOWN`
-
-Threshold constants are centralized in `pico_firmware/config.py` and mirrored in `pico_firmware_arduino/config.h`.
-
-### Watchdog
-
-- Hardware watchdog timeout is configured from `WATCHDOG_TIMEOUT_S`.
-- Main loops must regularly feed the watchdog.
-
-## Operational Safety Checklist
-
-### Before Power
-
-1. Verify MOSFET gate pull-down exists and is correctly wired.
-2. Verify continuity divider wiring and expected ADC ranges.
-3. Confirm pin assignments match [PIN_REFERENCE.md](PIN_REFERENCE.md).
-
-### Before Arming
-
-1. Confirm desktop app shows connected state.
-2. Confirm continuity is `GOOD`.
-3. Confirm arm timeout and fire pulse are expected values.
-
-### During Test
-
-1. Keep only required personnel near the stand.
-2. Maintain clear emergency disarm procedure.
-3. Do not bypass state-machine guards.
-
-### After Test
-
-1. Verify state returns to `IDLE`.
-2. Remove igniter energy source.
-3. Save/export data and log any anomalies.
-
-## Change Control for Safety-Critical Edits
-
-Any change touching ignition, watchdog, state machine, or comms safety semantics should include:
-
-1. A short rationale.
-2. Validation notes (what was checked and how).
-3. Confirmation that force-safe behavior was preserved.
-
-## Source References
-
-- [plan.md](plan.md)
-- [Hardware Ref.md](Hardware%20Ref.md)
-- `pico_firmware/ignition.py`
-- `pico_firmware/state_machine.py`
-- `pico_firmware/watchdog.py`
+Any change touching ignition, the watchdog or the state machine needs a short rationale, validation notes, and confirmation that the gates still default LOW.
