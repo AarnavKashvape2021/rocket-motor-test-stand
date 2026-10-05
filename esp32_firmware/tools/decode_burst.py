@@ -26,6 +26,21 @@ Metadata (sample rate, tare offset, N/count scale) is read from the sidecar
 BURST_nnnn.json written alongside the .bin. If the sidecar is missing — e.g. power was
 lost mid-burn before it could be written — built-in defaults matching config.h are used
 and a warning is printed.
+
+Captures recorded before the INTERFACE fix (7c0cc35, e.g. static fire 2) are misaligned:
+the firmware had the ADS1262 status byte switched off but still decoded
+[STATUS][D1..D4], so every stored sample is D2 D3 D4 X: the true code's low 24 bits
+shifted up a byte, plus an undefined trailing byte X. Their sidecar has no
+"ads_interface" field. Recover them with:
+
+    python decode_burst.py BURST_0005.bin --recover-misaligned
+
+That keeps the low 24 bits and unwraps them, which is valid if two assumptions hold:
+- the signal moves less than 2^23 counts (about 180 N) between consecutive samples
+- the first sample lies within +/-2^23 counts of zero (the cell's zero balance is
+  about 1.4e6 counts)
+The PGA-clip / reference-alarm frame flags from those builds were data bits, not
+STATUS, and are ignored.
 """
 
 from __future__ import annotations
@@ -57,6 +72,37 @@ DEFAULT_META = {
 
 _HEADER = struct.Struct("<IIIHH")
 
+# Misaligned-capture recovery (see module docstring).
+_WRAP = 1 << 24
+_HALF = 1 << 23
+
+
+def residue24(stored: int) -> int:
+    """The true count's low 24 bits (D2 D3 D4) from a misaligned sample, sign-extended."""
+    r = (stored & 0xFFFFFFFF) >> 8
+    return r - _WRAP if r >= _HALF else r
+
+
+class Unwrapper:
+    """Rebuild true counts from their low 24 bits, sample by sample.
+
+    Each output is the value congruent to the residue (mod 2^24) that lies closest to
+    the previous output, so it tracks the signal through any number of wraps provided
+    it never jumps 2^23 counts between samples.
+    """
+
+    def __init__(self) -> None:
+        self.prev: int | None = None
+
+    def __call__(self, stored: int) -> int:
+        r = residue24(stored)
+        if self.prev is None:
+            value = r
+        else:
+            value = r + _WRAP * ((self.prev - r + _HALF) // _WRAP)
+        self.prev = value
+        return value
+
 
 def load_metadata(bin_path: Path) -> tuple[dict, bool]:
     """Return (metadata, found_sidecar)."""
@@ -76,17 +122,32 @@ def load_metadata(bin_path: Path) -> tuple[dict, bool]:
     return merged, True
 
 
-def decode(bin_path: Path, out_path: Path, raw_only: bool) -> int:
+def decode(bin_path: Path, out_path: Path, raw_only: bool,
+           recover_misaligned: bool = False) -> int:
     meta, had_sidecar = load_metadata(bin_path)
     if not had_sidecar:
         print(f"warning: no sidecar {bin_path.with_suffix('.json').name}; "
               f"assuming {meta['sample_rate_sps']} SPS and the datasheet scale",
               file=sys.stderr)
 
+    if recover_misaligned and "ads_interface" in meta:
+        print(f"error: sidecar records ads_interface={meta['ads_interface']}, so this capture "
+              f"was made after the framing fix; refusing --recover-misaligned",
+              file=sys.stderr)
+        return 2
+    if had_sidecar and "ads_interface" not in meta and not recover_misaligned:
+        print("warning: this capture predates the ADS1262 INTERFACE fix — its raw counts are "
+              "misaligned by one byte. Re-run with --recover-misaligned.", file=sys.stderr)
+
     rate = float(meta["sample_rate_sps"])
     offset = int(meta["tare_offset_counts"])
     scale = float(meta["scale_n_per_count"])
     us_per_sample = 1_000_000.0 / rate
+
+    unwrap = Unwrapper() if recover_misaligned else None
+    if unwrap is not None:
+        # The boot tare averaged misaligned reads too; it needs the same correction.
+        offset = residue24(offset)
 
     size = bin_path.stat().st_size
     whole_frames, remainder = divmod(size, FRAME_BYTES)
@@ -143,6 +204,8 @@ def decode(bin_path: Path, out_path: Path, raw_only: bool) -> int:
                 t0_us = t_us
 
             samples = struct.unpack_from(f"<{count}i", frame, HEADER_BYTES)
+            if unwrap is not None:
+                samples = [unwrap(s) for s in samples]
 
             # micros() wraps every ~71.6 minutes; mask the difference back into range.
             base_us = (t_us - t0_us) & 0xFFFFFFFF
@@ -165,6 +228,16 @@ def decode(bin_path: Path, out_path: Path, raw_only: bool) -> int:
     duration = total_samples / rate if rate else 0.0
     print(f"{bin_path.name}: {frames_read} frames, {total_samples} samples, "
           f"{duration:.3f} s at {rate:.0f} SPS -> {out_path.name}")
+
+    if unwrap is not None:
+        print(f"  recovered misaligned capture: tare offset {offset} counts "
+              f"(sidecar {int(meta['tare_offset_counts'])}); PGA/REF frame flags ignored "
+              f"(they were data bits, not STATUS)", file=sys.stderr)
+        if gaps:
+            print("  !! unwrapping continued across lost frames — if force moved more than "
+                  "~180 N during a gap, everything after it is offset by a multiple of "
+                  "~359 N. Check the curve at each gap.", file=sys.stderr)
+        clip_frames = ref_alm_frames = 0
 
     if gaps:
         lost = sum(b - a for a, b in gaps)
@@ -201,6 +274,9 @@ def main() -> int:
                     help="output CSV (default: alongside the input, .csv)")
     ap.add_argument("--raw-only", action="store_true",
                     help="omit the force_n column (skip calibration entirely)")
+    ap.add_argument("--recover-misaligned", action="store_true",
+                    help="recover a capture recorded before the INTERFACE fix "
+                         "(sidecar without ads_interface), e.g. static fire 2")
     args = ap.parse_args()
 
     if not args.binfile.is_file():
@@ -212,7 +288,7 @@ def main() -> int:
         print("error: refusing to overwrite the input file", file=sys.stderr)
         return 2
 
-    return decode(args.binfile, out_path, args.raw_only)
+    return decode(args.binfile, out_path, args.raw_only, args.recover_misaligned)
 
 
 if __name__ == "__main__":

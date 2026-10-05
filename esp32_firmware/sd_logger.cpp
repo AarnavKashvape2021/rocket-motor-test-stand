@@ -176,6 +176,7 @@ void SDLogger::_writeSidecar() {
         "  \"session\": %lu,\n"
         "  \"sample_rate_sps\": %lu,\n"
         "  \"pga_gain\": %u,\n"
+        "  \"ads_interface\": %u,\n"   // marks captures made after the framing fix
         "  \"vref_v\": %.4f,\n"
         "  \"samples_per_frame\": %u,\n"
         "  \"frame_bytes\": %u,\n"
@@ -189,6 +190,7 @@ void SDLogger::_writeSidecar() {
         (unsigned long)_sessionId,
         (unsigned long)ADS_DATA_RATE_SPS,
         (unsigned)ADS_PGA_GAIN,
+        (unsigned)INTERFACE_STATUS_ONLY,
         ADS_VREF_V,
         (unsigned)SAMPLES_PER_FRAME,
         (unsigned)BURST_FRAME_BYTES,

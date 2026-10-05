@@ -119,6 +119,14 @@ Produces `BURST_0001.csv` with `t_s,raw_counts,force_n`. It reads the sidecar `.
 automatically, falls back to `config.h` defaults if the sidecar is missing, and reports
 dropped frames, PGA clipping, and reference alarms on stderr.
 
+**Captures made before the ADS1262 INTERFACE fix** (commit `7c0cc35`, which includes static fire 2) stored every sample shifted by one byte. Their sidecar has no `ads_interface` field, and the decoder warns about them. Recover them with:
+
+```
+python esp32_firmware/tools/decode_burst.py BURST_0005.bin --recover-misaligned
+```
+
+See the module docstring for the assumptions (each step under ~180 N; first sample within ±180 N of zero).
+
 ---
 
 ## Why this is not just the Teensy sketch with the pins changed
