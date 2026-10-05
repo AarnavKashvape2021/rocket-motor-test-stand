@@ -192,9 +192,23 @@ def render_cpp(spec: dict) -> str:
     return "\n".join(L)
 
 
+def render_js(spec: dict) -> str:
+    lines = [f"// {HEADER}", ""]
+    lines += [f"export const {k} = {v};" for k, v in spec["constants"].items()]
+    lines += [f"export const {k} = {json.dumps(v)};" for k, v in spec["strings"].items()]
+    lines.append("")
+    for name, members in all_enums(spec).items():
+        lines.append(f"export const {name} = Object.freeze({json.dumps(members)});")
+    msgs = {m["name"]: {"type": m["type"], "dir": m["dir"], "fields": m["fields"],
+                        "tail": m.get("tail"), "auth": m.get("auth")} for m in spec["messages"]}
+    lines += ["", f"export const MESSAGES = Object.freeze({json.dumps(msgs, indent=2)});", ""]
+    return "\n".join(lines)
+
+
 OUTPUTS: dict[Path, Callable[[dict], str]] = {
     ROOT / "desktop_app" / "core" / "protocol_v3" / "defs.py": render_python,
     ROOT / "esp32_firmware" / "src" / "protocol" / "protocol_v3_defs.h": render_cpp,
+    ROOT / "esp32_firmware" / "web" / "protocol_v3_defs.js": render_js,
 }
 
 
