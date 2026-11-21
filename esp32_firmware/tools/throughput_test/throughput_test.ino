@@ -112,6 +112,11 @@ static const int RST_PIN   = 4;
 static const int DRDY_PIN  = 21;
 static const uint32_t ADS_SPI_HZ = 8000000;   // datasheet maximum
 
+// MOSFET gates (mirror of config.h MOSFET_GATE_PIN / MOSFET_GATE_PIN_2). This sketch
+// never fires; it drives both gates LOW so the ignition outputs never float.
+static const int GATE1_PIN = 12;
+static const int GATE2_PIN = 13;
+
 // SD card pins (HSPI)
 static const int SD_SCK  = 25;
 static const int SD_MISO = 33;
@@ -282,6 +287,10 @@ static void adcTask(void*) {
 }
 
 void setup() {
+    // SAFETY: gates LOW before anything else (see GATE1_PIN).
+    pinMode(GATE1_PIN, OUTPUT); digitalWrite(GATE1_PIN, LOW);
+    pinMode(GATE2_PIN, OUTPUT); digitalWrite(GATE2_PIN, LOW);
+
     Serial.begin(115200);
     delay(2000);
     Serial.println("\n===== ADS1262 throughput test =====");

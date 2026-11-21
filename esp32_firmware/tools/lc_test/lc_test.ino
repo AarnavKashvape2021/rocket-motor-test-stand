@@ -33,6 +33,10 @@ constexpr uint8_t PIN_CS    = 17;
 constexpr uint8_t PIN_START = 16;
 constexpr uint8_t PIN_RESET = 4;
 constexpr uint8_t PIN_DRDY  = 21;   // active LOW
+// MOSFET gates (mirror of config.h MOSFET_GATE_PIN / _2). Never fired here; driven LOW
+// in setup() so the ignition outputs never float while this sketch runs.
+constexpr uint8_t PIN_GATE1 = 12;
+constexpr uint8_t PIN_GATE2 = 13;
 
 // -- ADS1262 registers / commands (mirror of config.h) ---------------------
 constexpr uint8_t REG_INTERFACE = 0x02;
@@ -156,6 +160,10 @@ bool readSample(int32_t& raw, uint8_t& status) {
 }
 
 void setup() {
+    // SAFETY: gates LOW before anything else.
+    pinMode(PIN_GATE1, OUTPUT); digitalWrite(PIN_GATE1, LOW);
+    pinMode(PIN_GATE2, OUTPUT); digitalWrite(PIN_GATE2, LOW);
+
     Serial.begin(115200);
     delay(200);
 
