@@ -163,7 +163,11 @@ bool ADS1262::verifyId() {
     Serial.print("(got 0x"); Serial.print(id, HEX); Serial.print(") ");
     // Datasheet Table 9-35: DEV_ID[2:0] = 000 for ADS1262 (bits [7:5]).
     // REV_ID[4:0] can change between silicon revisions without notice.
-    return (id & 0xE0) == 0x00;
+    // 0x00 is refused as well: it is what a DIN or DOUT line stuck low reads. Bench B4
+    // (2026-11-21): with DIN pulled, every register read 0x00 and the DEV_ID test alone
+    // passed it. A real part with REV_ID 0 would also be refused; that fails safe, and
+    // the value is printed above. 0xFF (a line stuck high) already fails DEV_ID.
+    return id != 0x00 && (id & 0xE0) == 0x00;
 }
 
 void ADS1262::sfocal() {
