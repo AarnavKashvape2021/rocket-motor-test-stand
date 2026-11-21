@@ -419,6 +419,9 @@ void setup() {
     Serial.println("[ADC] taring load cell (iterative — zeroes whatever load is present)...");
     cal.offset = bootTare();
     Serial.printf("[ADC] zero offset: %ld counts\n", (long)cal.offset);
+    // The logger copied cal in begin(), before the tare existed. Hand it the tared
+    // calibration now, or the CSV force column and BURST sidecar record offset 0.
+    logger.setCalibration(cal);
 
     // Register read-back gate. Every register configure() wrote must read back exactly
     // (after bootTare() restored the operational rate), or the stand refuses to run.

@@ -35,6 +35,13 @@ public:
     // the firmware continues without logging rather than refusing to run.
     bool begin(uint32_t sessionId, const Calibration& cal);
 
+    // Replace the calibration used for the CSV force column and the BURST sidecar.
+    // begin() runs before the boot tare, so setup() must call this once the tare is
+    // known — without it every log recorded tare 0 (static fire 2's sidecar did).
+    // No locking: call only from setup() before the tasks exist. A runtime TARE /
+    // SET_CALIB must pause the SD task around it.
+    void setCalibration(const Calibration& cal) { _cal = cal; }
+
     // Route one frame. decimate = keep 1 sample in N for the CSV (ignored in burst mode).
     void consumeFrame(const BurstFrame& f, uint16_t decimate);
 
