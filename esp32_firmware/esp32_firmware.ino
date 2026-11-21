@@ -431,9 +431,14 @@ void setup() {
     // printed warning; a motor is too expensive to spend on garbage data. Halting here is
     // fail-safe: the gates are LOW, the state machine does not exist yet, so the button
     // can never start a countdown, and the watchdog is not armed, so the halt persists.
+    // verifyRegisters() stops conversions to read reliably, so a halt leaves the ADC
+    // stopped; on success, restart and let sinc4 settle before the ADC task's first
+    // DRDY wait (2 ms timeout), as bootTare() does after its rate change.
     if (adc.verifyRegisters() != 0) {
         haltWithRedBlink("ADS1262 register read-back mismatch: sample data would be invalid");
     }
+    adc.startContinuous();
+    delay(50);
 
     sm = new StateMachine(ignition, leds);
 

@@ -131,6 +131,16 @@ void ADS1262::configure() {
 }
 
 uint8_t ADS1262::verifyRegisters() {
+    // Stop conversions first. While ADC1 converts and its data go unread, DOUT/DRDY
+    // pulses high for 16 fCLK (~2.2 us) before each new conversion (datasheet 9.4.6).
+    // A register read whose last bit lands on that pulse reads bit 0 as 1. Measured
+    // on the bench with tools/spi_diag: 0.5-0.75% of reads at 4800 SPS, independent of
+    // SPI clock, enough to halt about 1 boot in 15 with nothing wrong. With conversions
+    // stopped: 0 errors in 270,000 reads. The wait covers a conversion already in
+    // progress when STOP1 arrives (two periods at the slowest rate used, 400 SPS).
+    _sendCmd(ADS_CMD_STOP1);
+    delay(5);
+
     uint8_t mismatches = 0;
     for (size_t i = 0; i < kRegCount; i++) {
         const uint8_t got = _readReg(kRegs[i].reg);

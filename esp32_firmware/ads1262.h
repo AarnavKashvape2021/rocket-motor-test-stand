@@ -60,6 +60,9 @@ public:
     // Read back every register configure() writes (MODE2 at the operational rate, so call
     // it after any setDataRate() detour). Prints each mismatch, or one OK line, and returns
     // the mismatch count. Any mismatch means the sample data cannot be trusted.
+    // Stops ADC1 conversions first and leaves them stopped: register reads taken while
+    // converting can read bit 0 as 1 (see ads1262.cpp). Call startContinuous() after.
+    // Not for use while streaming.
     uint8_t verifyRegisters();
 
     // Self offset calibration (ADC1). Call once at boot after configure().
