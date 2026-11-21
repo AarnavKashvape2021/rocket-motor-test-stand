@@ -9,7 +9,7 @@
 //   Press again during countdown or warning -> cancel, return to idle
 //
 // SENSING: one load cell on the ADS1262 differential pair AIN0(+)/AIN1(-), PGA gain 32,
-// 38400 SPS. The Teensy build's strain gauges and thermal sensors are gone.
+// 4800 SPS through the sinc4 filter. The Teensy build's strain gauges and thermal sensors are gone.
 //
 // ==============================================================================
 // WHY THIS IS THREE TASKS ACROSS TWO CORES
@@ -222,8 +222,8 @@ static void adcTask(void*) {
             n = 0;
             f = ring.writeSlot();
 
-            // Counters are published per frame, not per sample: at 38400 SPS a
-            // per-sample atomic RMW would be 38400 bus-locked operations a second for
+            // Counters are published per frame, not per sample: at full rate a
+            // per-sample atomic RMW would be thousands of bus-locked operations a second for
             // numbers only read once every 5 seconds.
             g_sampleCount.fetch_add(SAMPLES_PER_FRAME, std::memory_order_relaxed);
             if (clipsThisFrame) {
@@ -234,7 +234,7 @@ static void adcTask(void*) {
             }
         }
 
-        // ~27 ms between feeds at full rate; the watchdog window is 8 s.
+        // ~213 ms between feeds at 4800 SPS; the watchdog window is 8 s.
         if (++feedCounter >= 1024) { feedCounter = 0; feedWatchdog(); }
     }
 }
@@ -475,8 +475,9 @@ void loop() {
         const uint32_t maxWrite = logger.consumeMaxWriteUs();
         const uint32_t resets   = adc.consumeResetCount();
 
-        // Actual achieved rate, not the configured one. If this reads well under
-        // 38400 the ADC is not running where MODE2 says it is.
+        // Actual achieved rate, not the configured one. The internal oscillator puts it
+        // within ~2% of ADS_DATA_RATE_SPS; far off that, the ADC is not running where
+        // MODE2 says it is.
         const uint32_t sps = (elapsed > 0) ? (uint32_t)((uint64_t)samples * 1000ULL / elapsed) : 0;
         const uint32_t kbps = (elapsed > 0) ? (uint32_t)((uint64_t)bytes * 1000ULL / elapsed / 1024ULL) : 0;
 

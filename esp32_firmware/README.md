@@ -5,7 +5,9 @@ Standalone, button-triggered motor test stand firmware for an **ESP32 DevKit v1*
 sensors removed: one load cell, one SD card, one button, two pyro channels.
 
 - **ADC:** ADS1262, differential pair on **AIN0(+) / AIN1(−)**, **PGA gain 32**,
-  **38400 SPS** (the part's maximum), sinc1 filter, ratiometric AVDD/AVSS reference.
+  **4800 SPS through the sinc4 filter** (−3 dB at 1077 Hz), ratiometric AVDD/AVSS
+  reference. Until 2026-11 it ran 38400 SPS, which the chip can only do with sinc5: about
+  12× the noise (datasheet Table 1) for bandwidth a thrust curve doesn't use.
 - **Build:** Arduino IDE or `arduino-cli`, board **DOIT ESP32 DEVKIT V1**
   (`esp32:esp32:esp32doit-devkit-v1`), Arduino-ESP32 core 3.x.
 - **Dependencies:** none beyond the ESP32 core. `SPI`, `FS`, `SD`, and `Preferences`
@@ -105,9 +107,9 @@ increment across power cycles instead of colliding.
 | `BURST_nnnn.bin` | the full-rate burn, as fixed 4096-byte binary frames |
 | `BURST_nnnn.json` | capture metadata: rate, gain, tare offset, N/count scale |
 
-The ADC free-runs at 38400 SPS in every state, but only `STATE_FIRING` streams every
+The ADC free-runs at 4800 SPS in every state, but only `STATE_FIRING` streams every
 sample. Other states decimate into the CSV (100 SPS idle, 200 SPS post-burn) so an idle
-stand does not grind 154 kB/s into the card indefinitely.
+stand does not log full rate into the card indefinitely.
 
 ### Decoding a burst
 
@@ -135,13 +137,13 @@ The Teensy held the entire 7 s burn in a 453 KB OCRAM buffer and wrote CSV after
 **The ESP32-WROOM-32 has ~320 KB of DRAM in total**, so that approach is not available,
 and three things had to change.
 
-**1. The burn streams to the card as it happens.** A 7 s capture at 38400 SPS with
-per-sample timestamps is 2.15 MB. Dropping the per-sample timestamp halves the byte
-rate: the ADS1262 free-runs off its own crystal, so sample *N*'s time is exactly
-recoverable from one timestamp per 1020-sample frame, and the frame stamp re-anchors
-the reconstruction so error cannot accumulate. That takes the stream from 307 kB/s to
-**154 kB/s**, comfortably inside what SPI SD sustains. Frames are exactly 4096 B so every
-write lands sector-aligned.
+**1. The burn streams to the card as it happens.** This was designed for 38400 SPS,
+where a 7 s capture with per-sample timestamps is 2.15 MB. Dropping the per-sample
+timestamp halves the byte rate: the ADS1262 free-runs off its internal oscillator at a
+fixed rate, so sample *N*'s time is recoverable from one timestamp per 1020-sample frame.
+`decode_burst.py` measures the real rate from the stamps (static fire 2 ran 0.41% fast).
+At 38400 SPS that made the stream 154 kB/s. At today's 4800 SPS it is 19 kB/s, so the
+margins are now very large. Frames are exactly 4096 B so every write lands sector-aligned.
 
 **2. Internal flash is not usable as the burst buffer.** This was the original plan, and
 it does not work on this chip: an `esp_partition_write` disables the instruction cache
@@ -159,8 +161,8 @@ session counter (which do write internal flash, via NVS) are touched only during
 | 1 | `sdTask` | 3 | drains the frame ring to the card; allowed to block |
 | 1 | `loop()` | 1 | 5 s serial heartbeat |
 
-A 128 KB lock-free ring sits between `adcTask` and `sdTask` and absorbs ~0.85 s of SD
-stall. `stateTask` sits deliberately **above** `sdTask`: a card stall must never delay
+A 128 KB lock-free ring sits between `adcTask` and `sdTask` and absorbs ~6.8 s of SD
+stall at 4800 SPS (it was ~0.85 s at 38400). `stateTask` sits deliberately **above** `sdTask`: a card stall must never delay
 the fire pulse or a cancel press.
 
 ### Safety changes worth knowing about
@@ -183,40 +185,41 @@ the fire pulse or a cancel press.
   datasheet those bits are EXTCLK (5) and REF_ALM (4); the PGA alarms are bits 3:1
   (`0x0E`). Its own separate EXTCLK diagnostic used `0x20`, which is what makes the
   layout unambiguous. Fixed, with named constants in `config.h`, and the reference alarm
-  is now tracked separately — for a ratiometric bridge it invalidates readings wholesale
-  rather than merely clipping peaks.
+  is now tracked separately. See "Reading the heartbeat" for what each alarm can and
+  cannot mean with this reference and gain.
 - **Countdown blink rate.** `leds.cpp` used `_blinkOn(1000, 500)` (1 Hz) under a comment
   saying 2 Hz. Now actually 2 Hz.
 
 ### Carried over deliberately
 
-- The ADS1262 register setup keeps the hard-won `MODE2 = (GAIN << 4) | DR` field order
-  and the `MODE1 = 0x00` sinc1 fix. Getting that backwards is what silently ran the
-  Teensy at 50 SPS with the PGA bypassed. `setup()` reads both registers back and warns
-  on mismatch.
+- The ADS1262 register setup keeps the hard-won `MODE2 = (GAIN << 4) | DR` field order,
+  and MODE1 selects a sinc filter instead of the FIR power-on default. Getting MODE2
+  backwards is what silently ran the Teensy at 50 SPS with the PGA bypassed. `setup()`
+  now reads back all nine registers it writes and halts on any mismatch.
 - The iterative boot tare (converges to ±0.1%, zeroes whatever load is present).
 - `calibration.h` keeps a `saveCalibration()` that nothing currently calls — the same
   arrangement as the Teensy's `calibration.cpp`. It is the hook for a span calibration.
 
 ### Deviation from the project SPI limit
 
-`CLAUDE.md` specifies SPI ≤ 2 MHz. **`ADS_SPI_BAUDRATE` is 4 MHz here**, because 2 MHz
-cannot serve 38400 SPS: one 6-byte RDATA1 frame is 48 bits, which at 2 MHz costs 24 µs
-against a 26 µs sample period — 92% bus occupancy with no margin for jitter. At 4 MHz
-the same frame costs 12 µs. The ADS1262 datasheet permits up to 8 MHz SCLK.
+`CLAUDE.md` specifies SPI ≤ 2 MHz. **`ADS_SPI_BAUDRATE` is 4 MHz here.** It was raised
+for 38400 SPS, where 2 MHz could not keep up: one 6-byte RDATA1 frame is 48 bits, 24 µs at
+2 MHz against a 26 µs sample period. At today's 4800 SPS (208 µs period) 2 MHz would also
+work. 4 MHz is kept because static fire 2's wiring ran clean at it. The ADS1262 datasheet
+permits up to 8 MHz SCLK.
 
 ---
 
 ## Reading the heartbeat
 
 ```
-[ARROW] state=0 sps=38400 drdyMiss=0 pgaClip=0 refAlm=0 ring=1/32 drop=0
+[ARROW] state=0 sps=4818 drdyMiss=0 pgaClip=0 refAlm=0 ring=1/32 drop=0
         sd=3kB/s maxWr=812us adcRst=0 raw=-4213 heap=168432
 ```
 
 - `sps` — **actual** achieved rate, not the configured one. The ADS1262 runs off its
-  internal oscillator, so expect within about 2% of 38400 (static fire 2 measured
-  38,557). Far off that, the ADC is not running where MODE2 says it is.
+  internal oscillator, so expect within about 2% of 4800 (static fire 2 ran 0.41% fast
+  at its old 38400 setting). Far off that, the ADC is not running where MODE2 says it is.
 - `ring` — current depth / capacity. Should sit near 0–2. Climbing means the card is
   falling behind.
 - `drop` — frames lost because the ring filled. Should always be 0. If not, raise

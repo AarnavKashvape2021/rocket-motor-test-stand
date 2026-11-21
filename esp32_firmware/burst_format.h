@@ -4,16 +4,17 @@
 // WHY BINARY FRAMES INSTEAD OF THE TEENSY'S CSV + RAM BUFFER
 // ----------------------------------------------------------
 // The Teensy held the whole 7 s burst in a 453 KB OCRAM buffer and wrote CSV after
-// the fact. The ESP32-WROOM-32 has ~320 KB of DRAM total, so a 7 s burst at 38400 SPS
-// (2.15 MB with per-sample timestamps) cannot be buffered — it has to stream to the
-// card while the motor burns. Two changes make that affordable:
+// the fact. The ESP32-WROOM-32 has ~320 KB of DRAM total, so the burst (designed at
+// 38400 SPS: 2.15 MB with per-sample timestamps; still ~0.2 MB at today's 4800 SPS)
+// cannot be buffered — it has to stream to the card while the motor burns. Two
+// choices make that cheap:
 //
-//   1. No per-sample timestamp. The ADS1262 free-runs off its own crystal at a fixed
-//      rate, so the timestamp of sample N inside a frame is exactly recoverable from
-//      the frame's own t_us plus N/rate. One timestamp per 1020 samples carries the
-//      same information as 1020 of them and halves the byte rate: 8 B/sample becomes
-//      4 B/sample, 307 kB/s becomes 154 kB/s. The per-frame stamp doubles as the
-//      drift/dropout check — compare consecutive t_us deltas against 1020/rate.
+//   1. No per-sample timestamp. The ADS1262 free-runs off its internal oscillator at a
+//      fixed (if not exactly nominal) rate, so the timestamp of sample N inside a frame
+//      is recoverable from the frame stamps: decode_burst.py measures the real rate
+//      from consecutive t_us deltas (static fire 2 ran 0.41% fast) and spaces samples
+//      at it. One timestamp per 1020 samples halves the byte rate (8 B/sample becomes
+//      4 B/sample), and the stamps double as the drift/dropout check.
 //
 //   2. Frames are exactly 4096 B, a multiple of the card's 512 B sector. Every
 //      write() lands on the SD controller's fast multi-block path with no

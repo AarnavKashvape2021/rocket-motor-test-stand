@@ -2,8 +2,9 @@
 """Decode an ARROW ESP32 burst capture (BURST_nnnn.bin) into CSV.
 
 The firmware streams the burn as fixed 4096-byte frames rather than CSV text, because
-the ESP32 cannot buffer a 7 s capture at 38400 SPS in RAM and cannot format 38400 CSV
-rows a second while also writing them. Each frame is:
+the ESP32 cannot buffer the burst in RAM (it was designed for 38400 SPS; the stand now
+runs 4800 SPS with the sinc4 filter) and should not format a CSV row per sample while
+also writing it. Each frame is:
 
     offset  size  field
     0       4     magic 'ARRF' (0x41525246 big-endian / 0x46525241 as LE uint32)
@@ -69,7 +70,9 @@ FLAG_REF_ALM = 0x0008
 
 # Fallbacks that mirror config.h, used only when the sidecar .json is missing.
 DEFAULT_META = {
-    "sample_rate_sps": 38400,
+    # config.h ADS_DATA_RATE_SPS. Only used if a capture has fewer than two consecutive
+    # frames to measure the real rate from (captures before 2026-11 ran 38400).
+    "sample_rate_sps": 4800,
     "tare_offset_counts": 0,
     # 300 kg cell, 2.000 mV/V, 5.22 V excitation, PGA gain 32.
     "scale_n_per_count": (300 * 9.80665)

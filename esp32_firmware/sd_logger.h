@@ -5,10 +5,10 @@
 // ADC task and routes them one of two ways:
 //
 //   STATE_FIRING  -> the whole frame is written verbatim to BURST_nnnn.bin. Every
-//                    sample is kept, 154 kB/s, sector-aligned, no formatting cost.
+//                    sample is kept (19 kB/s at 4800 SPS), sector-aligned, no
+//                    formatting cost.
 //   every other   -> the frame is decimated into ARROW_nnnn.csv as human-readable
-//   state            rows. A stand sitting idle at 38400 SPS would otherwise grind
-//                    154 kB/s into the card forever for no reason.
+//   state            rows, so an idle stand doesn't log full rate into the card forever.
 //
 // Files written per session (nnnn = persistent session counter from NVS):
 //   ARROW_nnnn.csv   t_us,raw_counts,force_n,event   — decimated samples + events

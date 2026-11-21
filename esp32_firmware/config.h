@@ -85,8 +85,8 @@ constexpr int8_t  SD_MOSI_PIN = 26;  // NOTE: spec said "D29"; GPIO29 does not e
                                      // neighbour of SD_SCK(25)/SD_CS(27). Change if mis-wired.
 constexpr uint8_t SD_CS_PIN   = 27;
 
-// SPI clock for the card. 16 MHz is the reliable-on-jumper-wires default and still
-// leaves ~3x headroom over the 154 kB/s burst stream. Drop to 8 MHz if the card
+// SPI clock for the card. 16 MHz is the reliable-on-jumper-wires default and leaves
+// ample headroom over the 19 kB/s burst stream (4800 SPS x 4 B). Drop to 8 MHz if the card
 // throws mount/write errors on a long harness; 20-25 MHz is fine on a clean PCB.
 constexpr uint32_t SD_SPI_FREQ_HZ = 16000000;
 
@@ -110,19 +110,22 @@ constexpr uint8_t LED_BLUE_PIN  = 23;  // TODO: confirm — init / post-burn LED
 constexpr uint8_t BUZZER_PIN    = 14;  // TODO: confirm — passive piezo buzzer (tone())
 
 // -- ADS1262 configuration --------------------------------------------------
-// 4 MHz SPI. The project's historical 2 MHz limit cannot serve 38400 SPS: one
-// 6-byte RDATA1 frame is 48 bits, which at 2 MHz costs 24 us against a 26 us
-// sample period — 92% bus occupancy with no margin for jitter. At 4 MHz the same
-// frame costs 12 us, leaving half the period free. The ADS1262 datasheet permits
-// up to 8 MHz SCLK; raise this only if the ADC harness is short and clean.
+// 4 MHz SPI. It was raised from the project's historical 2 MHz for 38400 SPS, where a
+// 6-byte RDATA1 frame (12 us at 4 MHz, 24 us at 2 MHz) had to fit a 26 us period. At
+// 4800 SPS the period is 208 us, so 2 MHz would also do; 4 MHz is kept because it is
+// what static fire 2's wiring ran clean at. The datasheet permits up to 8 MHz SCLK.
 constexpr uint32_t ADS_SPI_BAUDRATE = 4000000;
 
 constexpr float    ADS_VREF_V        = 5.22f;   // AVDD reference (= VEX, ratiometric)
 constexpr uint8_t  ADS_PGA_GAIN      = 32;      // PGA gain setting (x32)
-constexpr uint32_t ADS_DATA_RATE_SPS = 38400;   // ADS1262 maximum data rate
+// 4800 SPS with the sinc4 filter (LOADCELL_FILTER below). Until 2026-11 this was 38400
+// SPS, which the chip can only run with sinc5: 12x the noise for bandwidth a thrust
+// curve doesn't use. Must match DR_OPERATIONAL (static_assert'd below).
+constexpr uint32_t ADS_DATA_RATE_SPS = 4800;
 
-// DRDY watchdog for the sampling loop. At 38400 SPS the period is 26 us, so 2 ms
-// is ~77 missed conversions — far past jitter, safely into "the ADC has stopped".
+// DRDY watchdog for the sampling loop. At 4800 SPS the period is 208 us, so 2 ms is
+// ~10 missed conversions — past jitter and past sinc4's ~0.9 ms settling after a
+// START, safely into "the ADC has stopped".
 constexpr uint32_t ADS_DRDY_TIMEOUT_US = 2000;
 
 // A single DRDY timeout is usually transient jitter, not a hang — the ADS1262 keeps
@@ -156,21 +159,22 @@ constexpr uint32_t WARNING_DURATION_S   = 5;   // Final warning phase (solid red
 // -- Firing & post-burn -----------------------------------------------------
 // FIRE_CAPTURE_DURATION_S: full-rate capture window starting from MOSFET on.
 // Longer than the MOSFET pulse to catch pre-ignition lag, full burn, and tail-off.
-constexpr uint32_t FIRE_CAPTURE_DURATION_S = 7;   // seconds of 38400 SPS burst data
+constexpr uint32_t FIRE_CAPTURE_DURATION_S = 7;   // seconds of full-rate burst data
 constexpr uint32_t POSTBURN_DURATION_S     = 20;  // seconds of post-burn monitoring
 
 // -- CSV decimation ---------------------------------------------------------
-// The ADC free-runs at 38400 SPS in every state. Only STATE_FIRING streams every
+// The ADC free-runs at ADS_DATA_RATE_SPS in every state. Only STATE_FIRING streams every
 // sample (to the binary burst file); the other states decimate into the CSV so an
-// idle stand does not grind 154 kB/s into the card forever.
-constexpr uint16_t IDLE_DECIMATE     = 384;  // 38400/384 = 100 SPS while idle/counting down
-constexpr uint16_t POSTBURN_DECIMATE = 192;  // 38400/192 = 200 SPS during post-burn
+// idle stand does not log full rate into the card forever.
+constexpr uint16_t IDLE_DECIMATE     = ADS_DATA_RATE_SPS / 100;  // 100 SPS while idle/counting down
+constexpr uint16_t POSTBURN_DECIMATE = ADS_DATA_RATE_SPS / 200;  // 200 SPS during post-burn
+static_assert(ADS_DATA_RATE_SPS % 200 == 0, "CSV decimation needs a rate divisible by 200");
 
 // -- Burst ring buffer (RAM, between the two cores) -------------------------
-// Frames are 4096 B; the ring must be a power of two. 32 frames = 128 KB of DRAM,
-// which at 154 kB/s absorbs ~0.85 s of SD stall — roughly 3x the worst-case garbage
-// collection pause of a consumer card. Raise if you see droppedFrames in the log,
-// but watch free heap: the WROOM-32 has ~320 KB of DRAM total.
+// Frames are 4096 B; the ring must be a power of two. 32 frames = 128 KB of DRAM. At
+// 4800 SPS a frame spans 212 ms, so the ring absorbs ~6.8 s of SD stall — far beyond a
+// consumer card's worst garbage-collection pause (it was ~0.85 s at 38400 SPS). Raise if
+// you see droppedFrames in the log, but watch free heap: the WROOM-32 has ~320 KB of DRAM.
 constexpr uint32_t BURST_RING_FRAMES = 32;
 static_assert((BURST_RING_FRAMES & (BURST_RING_FRAMES - 1)) == 0,
               "BURST_RING_FRAMES must be a power of two");
@@ -258,10 +262,36 @@ constexpr uint8_t DR_4800  = 0x0B;
 constexpr uint8_t DR_7200  = 0x0C;
 constexpr uint8_t DR_14400 = 0x0D;
 constexpr uint8_t DR_19200 = 0x0E;
-constexpr uint8_t DR_38400 = 0x0F;   // Operational rate — ADS1262 maximum
+constexpr uint8_t DR_38400 = 0x0F;   // ADS1262 maximum (always sinc5 — see the filter notes)
 
-constexpr uint8_t DR_OPERATIONAL = DR_38400;  // full-rate sampling
+constexpr uint8_t DR_OPERATIONAL = DR_4800;   // full-rate sampling, with sinc4 (see below)
 constexpr uint8_t DR_TARE        = DR_400;    // slow + stable for boot zeroing
+
+// Data rate of each DR code in tenths of SPS (2.5 and 16.6 are not whole numbers).
+constexpr uint32_t DR_SPS_X10[16] = {25, 50, 100, 166, 200, 500, 600, 1000, 4000, 12000,
+                                     24000, 48000, 72000, 144000, 192000, 384000};
+static_assert(DR_SPS_X10[DR_OPERATIONAL] == ADS_DATA_RATE_SPS * 10,
+              "DR_OPERATIONAL and ADS_DATA_RATE_SPS disagree: change them together");
+
+// -- ADS1262 digital filter (MODE1 FILTER, bits [7:5]) ---------------------
+// Sinc1-4 exist only up to 7200 SPS. At 14400, 19200 and 38400 SPS the chip always runs
+// sinc5, whatever FILTER says (datasheet Tables 1 and 9), so static fire 2, configured
+// "sinc1 at 38400", really ran sinc5. FIR exists only at 2.5-20 SPS.
+constexpr uint8_t FILTER_SINC1 = 0x00;
+constexpr uint8_t FILTER_SINC2 = 0x20;
+constexpr uint8_t FILTER_SINC3 = 0x40;
+constexpr uint8_t FILTER_SINC4 = 0x60;
+constexpr uint8_t FILTER_FIR   = 0x80;   // power-on default
+
+// Sinc4 at 4800 SPS: -3 dB at 1077 Hz (Table 9), ample for a ~100 ms thrust rise, and
+// 0.28 uVrms noise at gain 32 against 3.28 uVrms for sinc5 at 38400 (Table 1), about
+// 12x quieter. It also low-passes the few-sample igniter switching transients. Fully
+// settled data needs ~4 conversion periods (~0.9 ms) after a START; group delay ~0.4 ms.
+constexpr uint8_t LOADCELL_FILTER = FILTER_SINC4;
+static_assert(LOADCELL_FILTER == FILTER_FIR ? ADS_DATA_RATE_SPS <= 20
+                                            : ADS_DATA_RATE_SPS <= 7200,
+              "LOADCELL_FILTER does not exist at this data rate "
+              "(sinc1-4 need <= 7200 SPS, FIR needs <= 20 SPS)");
 
 // -- ADS1262 PGA GAIN codes (MODE2 bits [6:4]) -----------------------------
 constexpr uint8_t GAIN_1  = 0x00;

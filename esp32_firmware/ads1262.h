@@ -2,7 +2,7 @@
 // ads1262.h — ADS1262 32-bit delta-sigma ADC driver for ESP32.
 //
 // Single channel: load cell differential pair on AIN0(+)/AIN1(-), PGA gain 32,
-// 38400 SPS (the part's maximum), sinc1 filter, ratiometric AVDD/AVSS reference.
+// 4800 SPS through the sinc4 filter, ratiometric AVDD/AVSS reference (all in config.h).
 //
 // INTERFACE = 0x04 (STATUS byte on, checksum off; datasheet Table 9-37).
 // RDATA1 response: [STATUS][D3][D2][D1][D0] = 5 bytes, so the full frame including
@@ -14,10 +14,10 @@
 //                 closes. Used at boot for taring and register checks.
 // readStreaming() Assumes beginStream() has already opened and is HOLDING the SPI
 //                 transaction, and that DRDY is already low. Used by the core-0 ADC
-//                 task at 38400 SPS. Holding the transaction matters: arduino-esp32
+//                 task at full rate. Holding the transaction matters: arduino-esp32
 //                 routes transferBytes() to the no-lock variant while _inTransaction
-//                 is set, which removes a mutex take/give from every one of the
-//                 38400 samples per second.
+//                 is set, which removes a mutex take/give from every sample. (That was
+//                 essential at the old 38400 SPS; at 4800 SPS it is just headroom.)
 //
 // The two must never overlap — nothing else may touch the bus between beginStream()
 // and endStream().

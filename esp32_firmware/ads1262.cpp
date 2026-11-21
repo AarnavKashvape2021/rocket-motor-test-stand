@@ -97,13 +97,13 @@ static const RegSetting kRegs[] = {
 
     // MODE0: per datasheet Table 9-38, CHOP is bits[5:4]. Leave chop off and DELAY
     // at zero (0x00) — plain back-to-back conversions. Chop roughly halves the
-    // effective DRDY rate, which is unaffordable at 38400 SPS.
+    // effective DRDY rate, and sinc4 already rejects what chop would.
     {REG_MODE0, 0x00, "MODE0"},
 
-    // MODE1: FILTER[2:0] is bits[7:5]. The POR default is 0x80 = FIR, and FIR only
-    // supports 2.5/5/10/20 SPS (datasheet 9.3.10.2) — pairing it with a high MODE2.DR
-    // is an unsupported combination. Sinc1 (000) covers the whole 2.5-38400 SPS range.
-    {REG_MODE1, 0x00, "MODE1"},
+    // MODE1: FILTER[2:0] is bits[7:5]; sensor bias off. The POR default is 0x80 = FIR,
+    // which only supports 2.5/5/10/20 SPS (datasheet 9.3.10.2). LOADCELL_FILTER is
+    // checked against the data rate in config.h (sinc1-4 only exist up to 7200 SPS).
+    {REG_MODE1, LOADCELL_FILTER, "MODE1"},
 
     // MODE2: bit7=BYPASS, bits[6:4]=GAIN[2:0], bits[3:0]=DR[3:0]. The GAIN_* codes are
     // 3-bit (0-5) so placing them in bits[6:4] never sets BYPASS. Getting this field
