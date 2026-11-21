@@ -26,6 +26,8 @@
 //   5. DRDY phase sweep: single register reads started 0..215 us after the DRDY
 //      falling edge, with conversion data never read. Shows where in the conversion
 //      cycle register-read errors occur.
+//   6. STATUS byte in the firmware's own frame (INTERFACE 04h, bench step B3 without
+//      an SD card): sticky OR and per-bit counts over DRDY-gated reads.
 //
 // USE
 //   arduino-cli compile --fqbn esp32:esp32:esp32doit-devkit-v1 esp32_firmware/tools/spi_diag
@@ -127,6 +129,8 @@ struct Round {
     Faults    stopped, converting, patterns, boot;
     uint32_t  badBoots = 0;
     DataStats chk, crc;
+    uint8_t   statusOr = 0;
+    uint32_t  statusFrames = 0;
 };
 
 // -- SPI primitives: byte-for-byte the firmware's _readReg/_writeReg ---------
@@ -391,6 +395,49 @@ static void testDrdyPhase(uint32_t reps) {
     Serial.println();
 }
 
+// -- Test 6: the STATUS byte in the firmware's own frame (bench step B3) -----
+// INTERFACE = 04h, exactly what esp32_firmware runs: [cmd][STATUS][D1..D4]. configure()
+// cleared POWER.RESET, so bit 0 should stay 0. Bit 6 (ADC1 new data) should appear.
+// REF_ALM (bit 4) and EXTCLK (bit 5) should not. PGA alarms (bits 1-3) are expected
+// only while the load-cell inputs are open.
+static void testStatusByte(uint32_t ms, uint8_t& orAll, uint32_t& frames) {
+    sendCmd(CMD_STOP1);
+    writeReg(REG_INTERFACE, IF_STATUS_ONLY);
+    sendCmd(CMD_START1);
+    delay(5);
+
+    uint32_t bits[8] = {0};
+    orAll = 0;
+    frames = 0;
+    const uint32_t drdyMask = 1UL << PIN_DRDY;
+    const uint32_t t0 = millis();
+    while ((uint32_t)(millis() - t0) < ms) {
+        if (!waitDrdy(2000)) continue;
+        uint8_t tx[6] = {CMD_RDATA1, 0, 0, 0, 0, 0};
+        uint8_t rx[6] = {0};
+        csLow();
+        spi.transferBytes(tx, rx, 6);
+        csHigh();
+        const uint8_t s = rx[1];
+        orAll |= s;
+        frames++;
+        for (int b = 0; b < 8; b++) if (s & (1 << b)) bits[b]++;
+        const uint32_t tw = micros();
+        while (!(REG_READ(GPIO_IN_REG) & drdyMask) && (uint32_t)(micros() - tw) < 300) {}
+    }
+
+    Serial.printf("  %-27s %7lu frames, sticky 0x%02X%s%s%s%s%s\n", "STATUS byte (INTERFACE 04h)",
+                  (unsigned long)frames, orAll,
+                  (orAll & 0x40) ? "  ADC1-new" : "  (no ADC1-new bit!)",
+                  (orAll & 0x01) ? "  RESET!" : "",
+                  (orAll & 0x0E) ? "  PGA_ALM" : "",
+                  (orAll & 0x10) ? "  REF_ALM!" : "",
+                  (orAll & 0x20) ? "  EXTCLK!" : "");
+    Serial.print("  frames with each STATUS bit set, bit 7..0:");
+    for (int b = 7; b >= 0; b--) Serial.printf(" %lu", (unsigned long)bits[b]);
+    Serial.println();
+}
+
 // -- Driver ------------------------------------------------------------------
 static Round rounds[3] = {{4000000}, {2000000}, {1000000}};
 
@@ -401,7 +448,8 @@ static void runRound(Round& r) {
     hardwareReset();
     configure();
     const uint8_t id = readReg(REG_ID);
-    Serial.printf("  ID = 0x%02X (%s)\n", id, ((id & 0xE0) == 0) ? "ADS1262" : "UNEXPECTED");
+    // Same acceptance as ADS1262::verifyId(): DEV_ID 000, and not 0x00 (a stuck-low line).
+    Serial.printf("  ID = 0x%02X (%s)\n", id, (id != 0x00 && (id & 0xE0) == 0) ? "ADS1262" : "UNEXPECTED");
 
     sendCmd(CMD_STOP1);
     delay(2);
@@ -426,6 +474,8 @@ static void runRound(Round& r) {
     printData("data, CRC mode", r.crc, "CRC-8", "CRC-8^55h");
 
     testDrdyPhase(30);
+
+    testStatusByte(2000, r.statusOr, r.statusFrames);
 }
 
 void setup() {
@@ -465,6 +515,10 @@ void setup() {
                       (unsigned long)r.crc.badA, (unsigned long)r.crc.frames);
     }
     Serial.println("  (reg columns: read-corrupted + held-wrong / reads)");
+    for (const auto& r : rounds) {
+        Serial.printf("  %.0f MHz   STATUS sticky 0x%02X over %lu frames\n", r.hz / 1e6,
+                      r.statusOr, (unsigned long)r.statusFrames);
+    }
     Serial.printf("[DIAG] done in %lu s. Re-flash esp32_firmware.\n", (unsigned long)((millis() - t0) / 1000));
 }
 
