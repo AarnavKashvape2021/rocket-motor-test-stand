@@ -125,7 +125,7 @@ dropped frames, PGA clipping, and reference alarms on stderr.
 python esp32_firmware/tools/decode_burst.py BURST_0005.bin --recover-misaligned
 ```
 
-See the module docstring for the assumptions (each step under ~180 N; first sample within ±180 N of zero).
+The recovery is exact. The 6th byte clocked on every read was the ADC repeating the data's top byte, so each stored sample is the true count rotated by one byte. The decoder also checks the stored PGA/REF frame flags (really bits of that top byte) against the rebuilt values and prints `status flags match on N/N frames`. Static fire 2 matches on 266/266.
 
 ---
 

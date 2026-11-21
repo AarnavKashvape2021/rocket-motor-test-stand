@@ -2,8 +2,9 @@
 
 Before 7c0cc35 the firmware disabled the ADS1262 status byte but still decoded
 [STATUS][D1..D4], so each stored sample was D2 D3 D4 X: the true code's low 24 bits
-shifted up a byte, plus an undefined trailing byte X. These tests write a burst file
-exactly that way from a known signal and check the decoder gets the signal back.
+shifted up a byte, plus a trailing byte X. X is D1 again: the ADC repeats the data bytes
+while SCLK continues. These tests write a burst file exactly that way from a known
+signal and check the decoder gets the signal back.
 """
 import csv
 import json
@@ -35,13 +36,30 @@ def _true_signal() -> list[int]:
     return sig
 
 
-def _write_capture(tmp_path, true_sig, sidecar_extra=None, tare_true=-1_090_000):
+def _status_flags(chunk) -> int:
+    """Frame flags as the buggy firmware set them: its 'STATUS' byte was really D1."""
+    flags = 0
+    for v in chunk:
+        d1 = (v >> 24) & 0xFF
+        if d1 & 0x10:
+            flags |= 0x0008          # BURST_FLAG_REF_ALM
+        if d1 & 0x0E:
+            flags |= 0x0001          # BURST_FLAG_PGA_CLIP
+    return flags
+
+
+def _write_capture(tmp_path, true_sig, sidecar_extra=None, tare_true=-1_090_000,
+                   corrupt_flags_frame=None):
     frames = []
     seq = 0
     for start in range(0, len(true_sig), db.SAMPLES_PER_FRAME):
         chunk = true_sig[start:start + db.SAMPLES_PER_FRAME]
-        stored = [_misaligned(v, trailing=(v * 7 + 3)) for v in chunk]
-        header = struct.pack('<IIIHH', db.MAGIC, seq, 1_000_000 + start * 26, len(chunk), 0)
+        # With STATUS off the ADC repeats the data bytes, so the 6th byte clocked is D1.
+        stored = [_misaligned(v, trailing=(v >> 24) & 0xFF) for v in chunk]
+        flags = _status_flags(chunk)
+        if seq == corrupt_flags_frame:
+            flags ^= 0x0008
+        header = struct.pack('<IIIHH', db.MAGIC, seq, 1_000_000 + start * 26, len(chunk), flags)
         body = struct.pack(f'<{len(stored)}i', *stored)
         body += b'\x00' * (db.FRAME_BYTES - db.HEADER_BYTES - len(body))
         frames.append(header + body)
@@ -105,3 +123,32 @@ def test_fixed_capture_decodes_unchanged(tmp_path):
     out = tmp_path / 'out.csv'
     assert db.decode(bin_path, out, raw_only=True) == 0
     assert [int(r['raw_counts']) for r in _read_rows(out)] == samples
+
+
+def test_recovers_step_larger_than_half_wrap(tmp_path):
+    base = -1_090_000
+    sig = [base] * 50 + [base + 19_000_000] + [base] * 50   # one-sample +407 N spike, > 2^23
+    out = tmp_path / 'out.csv'
+    assert db.decode(_write_capture(tmp_path, sig), out, raw_only=True, recover_misaligned=True) == 0
+    assert [int(r['raw_counts']) for r in _read_rows(out)] == sig
+
+
+def test_recovery_without_sidecar(tmp_path):
+    sig = _true_signal()
+    bin_path = _write_capture(tmp_path, sig)
+    bin_path.with_suffix('.json').unlink()
+    out = tmp_path / 'out.csv'
+    assert db.decode(bin_path, out, raw_only=True, recover_misaligned=True) == 0
+    assert [int(r['raw_counts']) for r in _read_rows(out)] == sig
+
+
+def test_flag_self_check_passes(tmp_path, capsys):
+    db.decode(_write_capture(tmp_path, _true_signal()), tmp_path / 'o.csv', raw_only=True,
+              recover_misaligned=True)
+    assert 'status flags match on 6/6 frames' in capsys.readouterr().err
+
+
+def test_flag_self_check_reports_disagreement(tmp_path, capsys):
+    bin_path = _write_capture(tmp_path, _true_signal(), corrupt_flags_frame=2)
+    db.decode(bin_path, tmp_path / 'o.csv', raw_only=True, recover_misaligned=True)
+    assert '!! status flags disagree on 1 frame' in capsys.readouterr().err

@@ -30,17 +30,19 @@ and a warning is printed.
 Captures recorded before the INTERFACE fix (7c0cc35, e.g. static fire 2) are misaligned:
 the firmware had the ADS1262 status byte switched off but still decoded
 [STATUS][D1..D4], so every stored sample is D2 D3 D4 X: the true code's low 24 bits
-shifted up a byte, plus an undefined trailing byte X. Their sidecar has no
-"ads_interface" field. Recover them with:
+shifted up a byte, plus a trailing byte X. Their sidecar has no "ads_interface" field.
+Recover them with:
 
     python decode_burst.py BURST_0005.bin --recover-misaligned
 
-That keeps the low 24 bits and unwraps them, which is valid if two assumptions hold:
-- the signal moves less than 2^23 counts (about 180 N) between consecutive samples
-- the first sample lies within +/-2^23 counts of zero (the cell's zero balance is
-  about 1.4e6 counts)
-The PGA-clip / reference-alarm frame flags from those builds were data bits, not
-STATUS, and are ignored.
+X is not undefined: while SCLK continues past the data, the ADS1262 repeats the data
+bytes from the first one (datasheet SBAS661B 9.4.7, "Read Conversion Data"), so X is D1,
+the true code's top byte. Each sample is the true code rotated left by one byte and is
+rebuilt exactly, with no assumption about the signal: true = int8(X) << 24 | stored >>> 8.
+
+The PGA-clip / reference-alarm frame flags from those builds were bits of D1, not STATUS.
+They are not reported as alarms; instead they are checked against the rebuilt values as a
+self-test of the recovery (every frame should match).
 """
 
 from __future__ import annotations
@@ -78,30 +80,33 @@ _HALF = 1 << 23
 
 
 def residue24(stored: int) -> int:
-    """The true count's low 24 bits (D2 D3 D4) from a misaligned sample, sign-extended."""
+    """The true count's low 24 bits (D2 D3 D4) from a misaligned value, sign-extended.
+
+    Only for the sidecar tare offset: that is an AVERAGE of misaligned reads, so its low
+    byte is not D1 and reconstruct_misaligned() does not apply. The zero balance is well
+    inside +/-2^23 counts, so the low 24 bits are the whole value.
+    """
     r = (stored & 0xFFFFFFFF) >> 8
     return r - _WRAP if r >= _HALF else r
 
 
-class Unwrapper:
-    """Rebuild true counts from their low 24 bits, sample by sample.
+def reconstruct_misaligned(stored: int) -> int:
+    """The exact signed count from one misaligned sample (D2 D3 D4 D1 -> D1 D2 D3 D4)."""
+    u = stored & 0xFFFFFFFF
+    d1 = u & 0xFF
+    return ((d1 - 256 if d1 >= 128 else d1) << 24) | (u >> 8)
 
-    Each output is the value congruent to the residue (mod 2^24) that lies closest to
-    the previous output, so it tracks the signal through any number of wraps provided
-    it never jumps 2^23 counts between samples.
-    """
 
-    def __init__(self) -> None:
-        self.prev: int | None = None
-
-    def __call__(self, stored: int) -> int:
-        r = residue24(stored)
-        if self.prev is None:
-            value = r
-        else:
-            value = r + _WRAP * ((self.prev - r + _HALF) // _WRAP)
-        self.prev = value
-        return value
+def _predicted_flags(samples) -> int:
+    """The PGA/REF frame flags a misaligned build stored: bits of each sample's D1."""
+    flags = 0
+    for v in samples:
+        d1 = (v >> 24) & 0xFF
+        if d1 & 0x10:
+            flags |= FLAG_REF_ALM
+        if d1 & 0x0E:
+            flags |= FLAG_PGA_CLIP
+    return flags
 
 
 def load_metadata(bin_path: Path) -> tuple[dict, bool]:
@@ -144,8 +149,7 @@ def decode(bin_path: Path, out_path: Path, raw_only: bool,
     scale = float(meta["scale_n_per_count"])
     us_per_sample = 1_000_000.0 / rate
 
-    unwrap = Unwrapper() if recover_misaligned else None
-    if unwrap is not None:
+    if recover_misaligned:
         # The boot tare averaged misaligned reads too; it needs the same correction.
         offset = residue24(offset)
 
@@ -162,6 +166,9 @@ def decode(bin_path: Path, out_path: Path, raw_only: bool,
     clip_frames = 0
     miss_frames = 0
     ref_alm_frames = 0
+    flags_ok = 0                       # recovery self-check: stored flags == D1 bits
+    flags_bad = 0
+    first_bad_seq: int | None = None
     gaps: list[tuple[int, int]] = []   # (expected_seq, actual_seq)
     prev_seq: int | None = None
     t0_us: int | None = None
@@ -204,8 +211,14 @@ def decode(bin_path: Path, out_path: Path, raw_only: bool,
                 t0_us = t_us
 
             samples = struct.unpack_from(f"<{count}i", frame, HEADER_BYTES)
-            if unwrap is not None:
-                samples = [unwrap(s) for s in samples]
+            if recover_misaligned:
+                samples = [reconstruct_misaligned(s) for s in samples]
+                if _predicted_flags(samples) == flags & (FLAG_PGA_CLIP | FLAG_REF_ALM):
+                    flags_ok += 1
+                else:
+                    flags_bad += 1
+                    if first_bad_seq is None:
+                        first_bad_seq = seq
 
             # micros() wraps every ~71.6 minutes; mask the difference back into range.
             base_us = (t_us - t0_us) & 0xFFFFFFFF
@@ -229,14 +242,15 @@ def decode(bin_path: Path, out_path: Path, raw_only: bool,
     print(f"{bin_path.name}: {frames_read} frames, {total_samples} samples, "
           f"{duration:.3f} s at {rate:.0f} SPS -> {out_path.name}")
 
-    if unwrap is not None:
+    if recover_misaligned:
         print(f"  recovered misaligned capture: tare offset {offset} counts "
-              f"(sidecar {int(meta['tare_offset_counts'])}); PGA/REF frame flags ignored "
-              f"(they were data bits, not STATUS)", file=sys.stderr)
-        if gaps:
-            print("  !! unwrapping continued across lost frames — if force moved more than "
-                  "~180 N during a gap, everything after it is offset by a multiple of "
-                  "~359 N. Check the curve at each gap.", file=sys.stderr)
+              f"(sidecar {int(meta['tare_offset_counts'])}); PGA/REF frame flags were D1 bits, "
+              f"not STATUS, so they are not alarms", file=sys.stderr)
+        print(f"  status flags match on {flags_ok}/{flags_ok + flags_bad} frames "
+              f"(recovery self-check)", file=sys.stderr)
+        if flags_bad:
+            print(f"  !! status flags disagree on {flags_bad} frame(s), first seq "
+                  f"{first_bad_seq}: check the curve there", file=sys.stderr)
         clip_frames = ref_alm_frames = 0
 
     if gaps:
@@ -249,13 +263,14 @@ def decode(bin_path: Path, out_path: Path, raw_only: bool,
         if len(gaps) > 10:
             print(f"     ... and {len(gaps) - 10} more", file=sys.stderr)
     if clip_frames:
-        print(f"  !! {clip_frames} frame(s) flagged PGA clip — the load cell drove the "
-              f"amplifier out of its linear range; those counts understate real force.",
-              file=sys.stderr)
+        print(f"  !! {clip_frames} frame(s) flagged PGA alarm — an ADC input was driven to "
+              f"within 0.2 V of a rail, i.e. an open or shorted load-cell signal wire. At gain "
+              f"32 the cell cannot overload the PGA, so this is a wiring fault, not high "
+              f"thrust. Treat those frames as invalid.", file=sys.stderr)
     if ref_alm_frames:
-        print(f"  !! {ref_alm_frames} frame(s) flagged REFERENCE ALARM — the excitation "
-              f"this ratiometric measurement is scaled against collapsed. Force values "
-              f"in those frames are not trustworthy at all, not merely clipped.",
+        print(f"  !! {ref_alm_frames} frame(s) flagged REFERENCE ALARM — with the AVDD/AVSS "
+              f"reference this cannot be excitation sag: either the status byte is misaligned "
+              f"(framing) or the ADC's analog supply collapsed. Treat those frames as invalid.",
               file=sys.stderr)
     if miss_frames:
         print(f"  !! {miss_frames} frame(s) saw a DRDY timeout", file=sys.stderr)
