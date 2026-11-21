@@ -49,7 +49,7 @@ def _status_flags(chunk) -> int:
 
 
 def _write_capture(tmp_path, true_sig, sidecar_extra=None, tare_true=-1_090_000,
-                   corrupt_flags_frame=None):
+                   corrupt_flags_frame=None, t_step_us=26454):
     frames = []
     seq = 0
     for start in range(0, len(true_sig), db.SAMPLES_PER_FRAME):
@@ -59,7 +59,8 @@ def _write_capture(tmp_path, true_sig, sidecar_extra=None, tare_true=-1_090_000,
         flags = _status_flags(chunk)
         if seq == corrupt_flags_frame:
             flags ^= 0x0008
-        header = struct.pack('<IIIHH', db.MAGIC, seq, 1_000_000 + start * 26, len(chunk), flags)
+        # Default spacing is SF2's measured one: the ADC ran at 38,557 SPS, not 38,400.
+        header = struct.pack('<IIIHH', db.MAGIC, seq, 1_000_000 + seq * t_step_us, len(chunk), flags)
         body = struct.pack(f'<{len(stored)}i', *stored)
         body += b'\x00' * (db.FRAME_BYTES - db.HEADER_BYTES - len(body))
         frames.append(header + body)
@@ -152,3 +153,39 @@ def test_flag_self_check_reports_disagreement(tmp_path, capsys):
     bin_path = _write_capture(tmp_path, _true_signal(), corrupt_flags_frame=2)
     db.decode(bin_path, tmp_path / 'o.csv', raw_only=True, recover_misaligned=True)
     assert '!! status flags disagree on 1 frame' in capsys.readouterr().err
+
+
+def test_timestamps_monotonic_with_fast_adc(tmp_path):       # SF2: 1020 samples per 26454 us
+    out = tmp_path / 'o.csv'
+    db.decode(_write_capture(tmp_path, _true_signal()), out, raw_only=True, recover_misaligned=True)
+    t = [float(r['t_s']) for r in _read_rows(out)]
+    assert all(b > a for a, b in zip(t, t[1:]))
+    assert abs((len(t) - 1) / (t[-1] - t[0]) - 38557) < 5
+
+
+def test_rate_ignores_dropped_frame(tmp_path):
+    frames = [(0, 0, 1020), (1, 26454, 1020), (3, 79362, 1020), (4, 105816, 1020)]
+    assert abs(db.measured_rate(frames, 38400.0) - 1020 / 0.026454) < 1
+
+
+def test_time_survives_micros_wrap(tmp_path):
+    frames = [(0, 0xFFFFFFFF - 10_000, 1020), (1, (0xFFFFFFFF - 10_000 + 26454) & 0xFFFFFFFF, 1020)]
+    assert abs(db.measured_rate(frames, 38400.0) - 1020 / 0.026454) < 1
+
+
+def test_measured_rate_falls_back_with_one_frame():
+    assert db.measured_rate([(0, 5, 1020)], 38400.0) == 38400.0
+
+
+def test_tare_window_uses_median(tmp_path):
+    out = tmp_path / 'o.csv'
+    db.decode(_write_capture(tmp_path, _true_signal()), out, raw_only=False,
+              recover_misaligned=True, tare_window=(0.0, 0.03))
+    assert abs(float(_read_rows(out)[0]['force_n'])) < 0.01
+
+
+def test_scale_override(tmp_path):
+    out = tmp_path / 'o.csv'
+    db.decode(_write_capture(tmp_path, _true_signal()), out, raw_only=False,
+              recover_misaligned=True, scale=2 * SCALE)
+    assert abs(max(float(r['force_n']) for r in _read_rows(out)) - 2 * 28_000_000 * SCALE) < 0.02

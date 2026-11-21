@@ -13,14 +13,17 @@ rows a second while also writing them. Each frame is:
     14      2     flags      bit0 PGA clip, bit1 gap before, bit2 DRDY miss
     16      4080  samples    1020 x int32 little-endian raw ADC counts
 
-Per-sample timestamps are reconstructed as t_us + i / sample_rate. That is exact, not an
-approximation: the ADS1262 free-runs off its own crystal at a fixed rate, and the frame
-stamp re-anchors the reconstruction every 1020 samples so error cannot accumulate.
+Per-sample timestamps use the sample rate MEASURED from the frame stamps, not the
+nominal one: the ADS1262 runs off its internal oscillator, which ran 0.41% fast in static
+fire 2 (38,557 SPS). Each contiguous run of frames is anchored once at its first stamp and
+its samples are spaced at that rate, so time is monotonic; a dropped frame re-anchors.
 
 Usage:
     python decode_burst.py BURST_0001.bin
     python decode_burst.py BURST_0001.bin -o thrust.csv
     python decode_burst.py BURST_0001.bin --raw-only
+    python decode_burst.py BURST_0001.bin --tare-window 0.1 4.0   # re-zero on quiet data
+    python decode_burst.py BURST_0001.bin --scale 2.1406e-05     # calibrated N/count
 
 Metadata (sample rate, tare offset, N/count scale) is read from the sidecar
 BURST_nnnn.json written alongside the .bin. If the sidecar is missing — e.g. power was
@@ -49,6 +52,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import statistics
 import struct
 import sys
 from pathlib import Path
@@ -127,8 +131,27 @@ def load_metadata(bin_path: Path) -> tuple[dict, bool]:
     return merged, True
 
 
+def measured_rate(frames: list[tuple[int, int, int]], fallback: float) -> float:
+    """Samples per second measured from the frame stamps, given (seq, t_us, count) per frame.
+
+    Only consecutive-seq pairs count, so a dropped frame cannot stretch the estimate, and
+    each stamp difference is masked to 32 bits so a micros() wrap is harmless. The ADC's
+    internal oscillator need not match the nominal rate (static fire 2 ran 0.41% fast).
+    Returns `fallback` when no consecutive pair exists.
+    """
+    samples = 0
+    span_us = 0
+    for (seq_a, t_a, n_a), (seq_b, t_b, _) in zip(frames, frames[1:]):
+        if seq_b == seq_a + 1:
+            samples += n_a
+            span_us += (t_b - t_a) & 0xFFFFFFFF
+    return samples / (span_us / 1_000_000.0) if span_us else fallback
+
+
 def decode(bin_path: Path, out_path: Path, raw_only: bool,
-           recover_misaligned: bool = False) -> int:
+           recover_misaligned: bool = False,
+           tare_window: tuple[float, float] | None = None,
+           scale: float | None = None) -> int:
     meta, had_sidecar = load_metadata(bin_path)
     if not had_sidecar:
         print(f"warning: no sidecar {bin_path.with_suffix('.json').name}; "
@@ -144,10 +167,9 @@ def decode(bin_path: Path, out_path: Path, raw_only: bool,
         print("warning: this capture predates the ADS1262 INTERFACE fix — its raw counts are "
               "misaligned by one byte. Re-run with --recover-misaligned.", file=sys.stderr)
 
-    rate = float(meta["sample_rate_sps"])
+    nominal_rate = float(meta["sample_rate_sps"])
     offset = int(meta["tare_offset_counts"])
-    scale = float(meta["scale_n_per_count"])
-    us_per_sample = 1_000_000.0 / rate
+    scale = float(meta["scale_n_per_count"]) if scale is None else float(scale)
 
     if recover_misaligned:
         # The boot tare averaged misaligned reads too; it needs the same correction.
@@ -171,14 +193,9 @@ def decode(bin_path: Path, out_path: Path, raw_only: bool,
     first_bad_seq: int | None = None
     gaps: list[tuple[int, int]] = []   # (expected_seq, actual_seq)
     prev_seq: int | None = None
-    t0_us: int | None = None
+    frames: list[tuple[int, int, list[int]]] = []   # (seq, t_us, samples) per good frame
 
-    with bin_path.open("rb") as fh, out_path.open("w", encoding="utf-8", newline="") as out:
-        if raw_only:
-            out.write("t_s,raw_counts\n")
-        else:
-            out.write("t_s,raw_counts,force_n\n")
-
+    with bin_path.open("rb") as fh:
         for _ in range(whole_frames):
             frame = fh.read(FRAME_BYTES)
             if len(frame) < FRAME_BYTES:
@@ -207,10 +224,7 @@ def decode(bin_path: Path, out_path: Path, raw_only: bool,
             if flags & FLAG_REF_ALM:
                 ref_alm_frames += 1
 
-            if t0_us is None:
-                t0_us = t_us
-
-            samples = struct.unpack_from(f"<{count}i", frame, HEADER_BYTES)
+            samples = list(struct.unpack_from(f"<{count}i", frame, HEADER_BYTES))
             if recover_misaligned:
                 samples = [reconstruct_misaligned(s) for s in samples]
                 if _predicted_flags(samples) == flags & (FLAG_PGA_CLIP | FLAG_REF_ALM):
@@ -220,27 +234,55 @@ def decode(bin_path: Path, out_path: Path, raw_only: bool,
                     if first_bad_seq is None:
                         first_bad_seq = seq
 
-            # micros() wraps every ~71.6 minutes; mask the difference back into range.
-            base_us = (t_us - t0_us) & 0xFFFFFFFF
-
-            rows = []
-            if raw_only:
-                for i, raw in enumerate(samples):
-                    t_s = (base_us + i * us_per_sample) / 1_000_000.0
-                    rows.append(f"{t_s:.7f},{raw}\n")
-            else:
-                for i, raw in enumerate(samples):
-                    t_s = (base_us + i * us_per_sample) / 1_000_000.0
-                    force = (raw - offset) * scale
-                    rows.append(f"{t_s:.7f},{raw},{force:.4f}\n")
-            out.writelines(rows)
-
+            frames.append((seq, t_us, samples))
             frames_read += 1
             total_samples += count
 
+    rate = measured_rate([(s, t, len(x)) for s, t, x in frames], nominal_rate)
+
+    # Time base: anchor once per contiguous run of frames at that run's first stamp, then
+    # space samples at the measured rate. Monotonic by construction (per-frame anchoring
+    # would inherit each stamp's few-us jitter); a seq gap re-anchors at the frame after it.
+    times: list[float] = []
+    t0_us = frames[0][1] if frames else 0
+    run_start_us = 0
+    k = 0
+    prev = None
+    for seq, t_us, samples in frames:
+        if prev is None or seq != prev + 1:
+            # micros() wraps every ~71.6 minutes; mask the difference back into range.
+            run_start_us = (t_us - t0_us) & 0xFFFFFFFF
+            k = 0
+        prev = seq
+        for _ in samples:
+            times.append(run_start_us / 1_000_000.0 + k / rate)
+            k += 1
+    raws = [v for _, _, samples in frames for v in samples]
+
+    if tare_window is not None:
+        lo, hi = tare_window
+        window = [v for t, v in zip(times, raws) if lo <= t < hi]
+        if not window:
+            print(f"error: no samples in --tare-window {lo} {hi} s", file=sys.stderr)
+            return 2
+        sidecar_offset = offset
+        offset = int(round(statistics.median(window)))
+        print(f"  tare from {lo}-{hi} s: median {offset} counts over {len(window)} samples "
+              f"(sidecar offset {sidecar_offset})", file=sys.stderr)
+
+    with out_path.open("w", encoding="utf-8", newline="") as out:
+        if raw_only:
+            out.write("t_s,raw_counts\n")
+            out.writelines(f"{t:.7f},{v}\n" for t, v in zip(times, raws))
+        else:
+            out.write("t_s,raw_counts,force_n\n")
+            out.writelines(f"{t:.7f},{v},{(v - offset) * scale:.4f}\n"
+                           for t, v in zip(times, raws))
+
     duration = total_samples / rate if rate else 0.0
     print(f"{bin_path.name}: {frames_read} frames, {total_samples} samples, "
-          f"{duration:.3f} s at {rate:.0f} SPS -> {out_path.name}")
+          f"{duration:.3f} s at {rate:.1f} SPS -> {out_path.name}")
+    print(f"  sample rate {rate:.1f} SPS measured (sidecar {nominal_rate:.0f})", file=sys.stderr)
 
     if recover_misaligned:
         print(f"  recovered misaligned capture: tare offset {offset} counts "
@@ -292,6 +334,12 @@ def main() -> int:
     ap.add_argument("--recover-misaligned", action="store_true",
                     help="recover a capture recorded before the INTERFACE fix "
                          "(sidecar without ads_interface), e.g. static fire 2")
+    ap.add_argument("--tare-window", type=float, nargs=2, metavar=("START", "END"),
+                    default=None,
+                    help="re-zero on the median raw count between START and END seconds "
+                         "(pick a quiet span before ignition); overrides the sidecar tare")
+    ap.add_argument("--scale", type=float, default=None, metavar="N_PER_COUNT",
+                    help="newtons per count, overriding the sidecar (e.g. a newer calibration)")
     args = ap.parse_args()
 
     if not args.binfile.is_file():
@@ -303,7 +351,9 @@ def main() -> int:
         print("error: refusing to overwrite the input file", file=sys.stderr)
         return 2
 
-    return decode(args.binfile, out_path, args.raw_only, args.recover_misaligned)
+    tare_window = tuple(args.tare_window) if args.tare_window else None
+    return decode(args.binfile, out_path, args.raw_only, args.recover_misaligned,
+                  tare_window=tare_window, scale=args.scale)
 
 
 if __name__ == "__main__":
