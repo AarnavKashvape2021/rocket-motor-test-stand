@@ -38,15 +38,17 @@ def smoothed_force(timestamps_s: np.ndarray, force_n: np.ndarray,
 
 
 def detect_burn_window(timestamps_s: np.ndarray, force_n: np.ndarray,
-                       threshold_pct: float = BURN_THRESHOLD_PCT
+                       threshold_pct: float = BURN_THRESHOLD_PCT,
+                       max_gap_s: float = 0.020
                        ) -> tuple[int, int]:
     """
     Detect start and end indices of the burn window.
 
-    The window is the contiguous region around the smoothed peak where the
-    smoothed force stays above threshold_pct * peak. A spike that is not
-    touching the burn can never join it (static fire 2's gate-on spike,
-    4.3 s before ignition, used to open the window).
+    The window is the region around the smoothed peak where the smoothed
+    force stays above threshold_pct * peak, bridging dips below it that last
+    under max_gap_s. Static fire 2 needed both rules: its gate-on spike, 4.3 s
+    before ignition, must not open the window, and its thrust dipped to
+    -10 N for 3.5 ms during tail-off and then burned for another 77 ms.
 
     Returns:
         (start_idx, end_idx) indices in the arrays
@@ -60,11 +62,16 @@ def detect_burn_window(timestamps_s: np.ndarray, force_n: np.ndarray,
         return 0, 0
     threshold_force = sm[peak_idx] * threshold_pct
 
-    below_before = np.nonzero(sm[:peak_idx] <= threshold_force)[0]
-    below_after = np.nonzero(sm[peak_idx + 1:] <= threshold_force)[0]
-    start = int(below_before[-1]) + 1 if len(below_before) else 0
-    end = peak_idx + int(below_after[0]) if len(below_after) else len(sm) - 1
-    return start, end
+    above = np.nonzero(sm > threshold_force)[0]
+    dt = float(np.median(np.diff(timestamps_s))) if len(sm) > 1 else 0.0
+    max_gap = max(1, int(round(max_gap_s / dt))) if dt > 0 else 1
+    # Split the above-threshold samples wherever more than max_gap samples in a
+    # row fall below it; the burn is the group that contains the peak.
+    splits = np.nonzero(np.diff(above) > max_gap + 1)[0]
+    starts = np.r_[above[0], above[splits + 1]]
+    ends = np.r_[above[splits], above[-1]]
+    group = int(np.searchsorted(starts, peak_idx, side='right')) - 1
+    return int(starts[group]), int(ends[group])
 
 
 def total_impulse(timestamps_s: np.ndarray, force_n: np.ndarray,

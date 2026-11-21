@@ -52,3 +52,11 @@ def test_low_rate_data_still_works():                        # 100 Hz: window de
     t = np.arange(700) / 100.0
     f = np.where((t >= 4.3) & (t < 5.3), 500.0, 0.0)
     assert abs(analysis.run_full_analysis(t, f)['burn_time_s'] - 0.99) < 0.011
+
+
+def test_brief_dip_in_tail_off_does_not_end_the_burn():
+    # SF2's thrust dipped to -10 N for 3.5 ms at 5.332 s, then tailed off until 5.409 s.
+    t, f = _sf2_like()
+    f[(t >= 5.20) & (t < 5.2035)] = -10.0
+    r = analysis.run_full_analysis(t, f)
+    assert abs(r['burn_time_s'] - 1.02) < 0.004
