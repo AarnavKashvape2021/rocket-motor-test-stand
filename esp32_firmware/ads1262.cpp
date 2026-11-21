@@ -78,35 +78,71 @@ uint8_t ADS1262::_readReg(uint8_t reg) {
     return val;
 }
 
-void ADS1262::configure() {
+// Every register configure() writes, in write order, with the value it must read back.
+// One table for both directions, so the boot read-back can never drift from what was
+// written. Static fire 2 fired with INTERFACE wrong and only a printed warning.
+struct RegSetting {
+    uint8_t     reg;
+    uint8_t     value;
+    const char* name;
+};
+
+static const RegSetting kRegs[] = {
+    // POWER first: clears the RESET flag (STATUS bit 0) before anything else, and keeps
+    // the internal reference at its default.
+    {REG_POWER, ADS_POWER_VALUE, "POWER"},
+
     // INTERFACE: STATUS byte on, checksum off (0x04) — the frame the read paths decode.
-    _writeReg(REG_INTERFACE, INTERFACE_STATUS_ONLY);
+    {REG_INTERFACE, INTERFACE_STATUS_ONLY, "INTERFACE"},
 
     // MODE0: per datasheet Table 9-38, CHOP is bits[5:4]. Leave chop off and DELAY
     // at zero (0x00) — plain back-to-back conversions. Chop roughly halves the
     // effective DRDY rate, which is unaffordable at 38400 SPS.
-    _writeReg(REG_MODE0, 0x00);
+    {REG_MODE0, 0x00, "MODE0"},
 
     // MODE1: FILTER[2:0] is bits[7:5]. The POR default is 0x80 = FIR, and FIR only
     // supports 2.5/5/10/20 SPS (datasheet 9.3.10.2) — pairing it with a high MODE2.DR
     // is an unsupported combination. Sinc1 (000) covers the whole 2.5-38400 SPS range.
-    _writeReg(REG_MODE1, 0x00);
+    {REG_MODE1, 0x00, "MODE1"},
 
     // MODE2: bit7=BYPASS, bits[6:4]=GAIN[2:0], bits[3:0]=DR[3:0]. The GAIN_* codes are
     // 3-bit (0-5) so placing them in bits[6:4] never sets BYPASS. Getting this field
     // order backwards is what silently ran the Teensy build at 50 SPS with the PGA
     // bypassed, so it is worth restating: gain goes high, data rate goes low.
-    _writeReg(REG_MODE2, (uint8_t)((LOADCELL_GAIN_CODE << 4) | DR_OPERATIONAL));
+    {REG_MODE2, (uint8_t)((LOADCELL_GAIN_CODE << 4) | DR_OPERATIONAL), "MODE2"},
 
     // INPMUX: AIN0(+)/AIN1(-) differential — the load cell pair.
-    _writeReg(REG_INPMUX, (uint8_t)((LOADCELL_MUXP << 4) | LOADCELL_MUXN));
+    {REG_INPMUX, (uint8_t)((LOADCELL_MUXP << 4) | LOADCELL_MUXN), "INPMUX"},
 
     // REFMUX: AVDD/AVSS, ratiometric with the bridge excitation.
-    _writeReg(REG_REFMUX, LOADCELL_REFMUX);
+    {REG_REFMUX, LOADCELL_REFMUX, "REFMUX"},
 
     // Excitation current sources off — the bridge supplies its own.
-    _writeReg(REG_IDACMUX, 0xFF);
-    _writeReg(REG_IDACMAG, 0x00);
+    {REG_IDACMUX, IDACMUX_NO_CONNECTION, "IDACMUX"},
+    {REG_IDACMAG, 0x00, "IDACMAG"},
+};
+
+static constexpr size_t kRegCount = sizeof(kRegs) / sizeof(kRegs[0]);
+
+void ADS1262::configure() {
+    for (size_t i = 0; i < kRegCount; i++) {
+        _writeReg(kRegs[i].reg, kRegs[i].value);
+    }
+}
+
+uint8_t ADS1262::verifyRegisters() {
+    uint8_t mismatches = 0;
+    for (size_t i = 0; i < kRegCount; i++) {
+        const uint8_t got = _readReg(kRegs[i].reg);
+        if (got != kRegs[i].value) {
+            Serial.printf("[ADC] !! %s=0x%02X expect 0x%02X\n", kRegs[i].name, got, kRegs[i].value);
+            mismatches++;
+        }
+    }
+    if (mismatches == 0) {
+        Serial.printf("[ADC] register check OK (%u registers)\n", (unsigned)kRegCount);
+    }
+    return mismatches;
 }
 
 void ADS1262::startContinuous() { _sendCmd(ADS_CMD_START1); }

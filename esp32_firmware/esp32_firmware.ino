@@ -189,15 +189,15 @@ static void adcTask(void*) {
             refAlmsThisFrame = 0;
         }
 
-        // PGA alarms (STATUS bits 3:1): the input was driven outside the amplifier's
-        // linear range, so the count understates the real force.
+        // PGA alarms (STATUS bits 3:1): an input near a rail. At gain 32 the cell cannot
+        // cause that, so it means an open or shorted signal wire (see config.h).
         if (status & STATUS_PGA_ALM_MASK) {
             frameFlags |= BURST_FLAG_PGA_CLIP;
             clipsThisFrame++;
         }
-        // Reference alarm (bit 4): the excitation the whole ratiometric measurement is
-        // scaled against has collapsed. Worth its own counter — it invalidates force
-        // readings wholesale rather than just clipping the peaks.
+        // Reference alarm (bit 4): VREF below ~0.4 V. With the AVDD/AVSS reference a
+        // working stand never sets it, so a count means bad framing or a collapsed analog
+        // supply — either way the frame is invalid. Kept as its own counter for that.
         if (status & STATUS_REF_ALM) {
             frameFlags |= BURST_FLAG_REF_ALM;
             refAlmsThisFrame++;
@@ -420,23 +420,14 @@ void setup() {
     cal.offset = bootTare();
     Serial.printf("[ADC] zero offset: %ld counts\n", (long)cal.offset);
 
-    // Register read-back: confirms the gain/rate actually landed on the chip rather
-    // than being assumed. MODE2 field order (gain high, rate low) is the exact bug
-    // that silently ran the Teensy build at 50 SPS with the PGA bypassed.
-    const uint8_t iface = adc.readReg(REG_INTERFACE);
-    const uint8_t mode1 = adc.readReg(REG_MODE1);
-    const uint8_t mode2 = adc.readReg(REG_MODE2);
-    const uint8_t expect2 = (uint8_t)((LOADCELL_GAIN_CODE << 4) | DR_OPERATIONAL);
-    Serial.printf("[ADC] INTERFACE=0x%02X (expect 0x%02X — STATUS byte on, no checksum)\n",
-                  iface, INTERFACE_STATUS_ONLY);
-    if (iface != INTERFACE_STATUS_ONLY) {
-        // Every sample would be misaligned by a byte — the static-fire-2 failure mode.
-        Serial.println("[ADC] !! INTERFACE mismatch — sample framing is WRONG, data is garbage");
-    }
-    Serial.printf("[ADC] MODE1=0x%02X (expect 0x00 — sinc1)\n", mode1);
-    Serial.printf("[ADC] MODE2=0x%02X (expect 0x%02X — gain 32, 38400 SPS)\n", mode2, expect2);
-    if (mode2 != expect2) {
-        Serial.println("[ADC] !! MODE2 mismatch — the ADC is NOT at the configured gain/rate");
+    // Register read-back gate. Every register configure() wrote must read back exactly
+    // (after bootTare() restored the operational rate), or the stand refuses to run.
+    // Static fire 2 fired with INTERFACE wrong — every sample shifted a byte — and only a
+    // printed warning; a motor is too expensive to spend on garbage data. Halting here is
+    // fail-safe: the gates are LOW, the state machine does not exist yet, so the button
+    // can never start a countdown, and the watchdog is not armed, so the halt persists.
+    if (adc.verifyRegisters() != 0) {
+        haltWithRedBlink("ADS1262 register read-back mismatch: sample data would be invalid");
     }
 
     sm = new StateMachine(ignition, leds);

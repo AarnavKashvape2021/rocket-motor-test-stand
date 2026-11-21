@@ -35,17 +35,19 @@ static constexpr uint16_t SAMPLES_PER_FRAME = (BURST_FRAME_BYTES - BURST_FRAME_H
 
 // -- frame flag bits --------------------------------------------------------
 // Set when at least one sample in this frame came back with the ADS1262 STATUS
-// PGA alarm bits set (input driven outside the PGA's linear range).
+// PGA alarm bits set: an input driven near a rail. At gain 32 the load cell cannot do
+// that (its full output is 6.4% of the ADC range), so this means an open or shorted
+// signal wire — a wiring fault, not high thrust. The frame's force values are invalid.
 static constexpr uint16_t BURST_FLAG_PGA_CLIP = 0x0001;
 // Set when the PREVIOUS frame was dropped for lack of ring space — i.e. there is a
 // gap in the data immediately before this frame's first sample.
 static constexpr uint16_t BURST_FLAG_GAP_BEFORE = 0x0002;
 // Set when at least one DRDY timeout occurred while filling this frame.
 static constexpr uint16_t BURST_FLAG_DRDY_MISS = 0x0004;
-// Set when the ADS1262 raised its reference alarm. For a ratiometric bridge
-// measurement this invalidates the whole frame — every count is scaled against a
-// reference the chip is telling you has collapsed. Usually means the excitation
-// supply sagged or a REFP/REFN wire came off.
+// Set when the ADS1262 raised its reference alarm (VREF below ~0.4 V). With the
+// AVDD/AVSS reference (LOADCELL_REFMUX 0x24) a working stand never sets it: it means
+// the status byte is misaligned (framing) or the ADC's analog supply collapsed. It
+// cannot detect excitation sag or a broken excitation wire. The frame is invalid.
 static constexpr uint16_t BURST_FLAG_REF_ALM = 0x0008;
 
 struct __attribute__((packed)) BurstFrame {

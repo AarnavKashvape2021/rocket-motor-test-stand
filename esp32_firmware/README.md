@@ -214,16 +214,26 @@ the same frame costs 12 µs. The ADS1262 datasheet permits up to 8 MHz SCLK.
         sd=3kB/s maxWr=812us adcRst=0 raw=-4213 heap=168432
 ```
 
-- `sps` — **actual** achieved rate, not the configured one. If this is not ~38400, the
-  ADC is not running where MODE2 says it is.
+- `sps` — **actual** achieved rate, not the configured one. The ADS1262 runs off its
+  internal oscillator, so expect within about 2% of 38400 (static fire 2 measured
+  38,557). Far off that, the ADC is not running where MODE2 says it is.
 - `ring` — current depth / capacity. Should sit near 0–2. Climbing means the card is
   falling behind.
 - `drop` — frames lost because the ring filled. Should always be 0. If not, raise
   `BURST_RING_FRAMES` or lower `SD_SPI_FREQ_HZ` for reliability.
 - `maxWr` — worst single SD write, in µs. This is the stall the ring had to absorb;
   compare against the ring's ~850 ms budget.
-- `refAlm` — reference alarm count. Anything non-zero means the excitation supply is
-  sagging and force numbers are untrustworthy.
+- `pgaClip` — samples with a PGA alarm. At gain 32 the load cell cannot trip it (its
+  full output is 6.4% of the ADC range), so anything non-zero means an open or shorted
+  load-cell signal wire. Should always be 0.
+- `refAlm` — samples with the reference alarm (VREF below ~0.4 V). With the AVDD/AVSS
+  reference a working stand always reads 0. Non-zero means the status byte is
+  misaligned (bad framing) or the ADC's analog supply collapsed. It does **not** detect
+  excitation sag or a broken excitation wire.
+
+At boot the firmware reads back every ADS1262 register it wrote and prints
+`[ADC] register check OK (9 registers)`. On any mismatch it halts with the red LED
+blinking and the gates LOW, because the data would be invalid.
 
 ## Not yet done
 

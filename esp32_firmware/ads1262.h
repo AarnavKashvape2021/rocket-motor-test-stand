@@ -57,6 +57,11 @@ public:
     // Verify REG_ID reports an ADS1262. Returns false on mismatch.
     bool verifyId();
 
+    // Read back every register configure() writes (MODE2 at the operational rate, so call
+    // it after any setDataRate() detour). Prints each mismatch, or one OK line, and returns
+    // the mismatch count. Any mismatch means the sample data cannot be trusted.
+    uint8_t verifyRegisters();
+
     // Self offset calibration (ADC1). Call once at boot after configure().
     void sfocal();
 

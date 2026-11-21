@@ -291,14 +291,20 @@ constexpr uint8_t STATUS_ADC1     = 0x40;  // ADC1 data new since the last ADC1 
 // builds) is void. Per datasheet 9.4.7.2 a DRDY-gated read should see ADC1 = 1.
 // Re-verify on the bench before wiring any data-quality logic to it.
 constexpr uint8_t STATUS_EXTCLK   = 0x20;  // ADC believes it is on an external clock
-constexpr uint8_t STATUS_REF_ALM  = 0x10;  // reference voltage below ~0.4 V
-constexpr uint8_t STATUS_PGAL_ALM = 0x08;  // PGA output low alarm
-constexpr uint8_t STATUS_PGAH_ALM = 0x04;  // PGA output high alarm
-constexpr uint8_t STATUS_PGAD_ALM = 0x02;  // PGA differential output alarm
-constexpr uint8_t STATUS_RESET    = 0x01;  // set after a reset until cleared
+// REF_ALM: VREF (REFP - REFN) below ~0.4 V (datasheet 9.3.8.4). With LOADCELL_REFMUX =
+// AVDD/AVSS that needs the analog supply itself to collapse, far below the ADC's 4.75 V
+// operating minimum, so a healthy stand ALWAYS reads 0. A non-zero count means the status
+// byte is misaligned (framing) or AVDD collapsed. It does NOT detect excitation sag or a
+// broken excitation wire — the reference is taken inside the chip, not at the bridge.
+constexpr uint8_t STATUS_REF_ALM  = 0x10;
+constexpr uint8_t STATUS_PGAL_ALM = 0x08;  // a PGA output within 0.2 V of AVSS
+constexpr uint8_t STATUS_PGAH_ALM = 0x04;  // a PGA output within 0.2 V of AVDD
+constexpr uint8_t STATUS_PGAD_ALM = 0x02;  // PGA differential output beyond +/-105% FS
+constexpr uint8_t STATUS_RESET    = 0x01;  // ADC reset since configure() cleared POWER.RESET
 
-// The input has been driven outside the amplifier's linear range — the count is not
-// a trustworthy force reading.
+// PGA alarms. At gain 32 the cell's full output (2 mV/V x 5.22 V = 10.4 mV) is 6.4% of the
+// +/-163 mV ADC range, so a load — even a gross overload — cannot trip these. They mean an
+// input driven near a rail: an open or shorted load-cell signal wire. Treat as a wiring fault.
 constexpr uint8_t STATUS_PGA_ALM_MASK = STATUS_PGAL_ALM | STATUS_PGAH_ALM | STATUS_PGAD_ALM;
 
 // -- ADS1262 INTERFACE register (02h) --------------------------------------
@@ -322,14 +328,27 @@ static_assert(RDATA1_FRAME_BYTES == 6,
               "INTERFACE must enable the STATUS byte and disable the checksum: the "
               "ADS1262 read path decodes [opcode][STATUS][D1..D4]");
 
+// -- ADS1262 POWER register (01h) ------------------------------------------
+// Reset value 11h: bit4 RESET (reset indicator, cleared by writing 0), bit0 INTREF (internal
+// 2.5 V reference, on by default). 0x01 clears RESET and keeps INTREF at its default, so
+// STATUS bit 0 afterwards means "the ADC reset since configure()" instead of "always 1".
+constexpr uint8_t ADS_POWER_VALUE = 0x01;
+
+// -- ADS1262 IDACMUX register (0Dh) ----------------------------------------
+// Each 4-bit field: 1011 = no connection (reset BBh). 1100-1111 are RESERVED codes, so the
+// 0xFF this firmware used to write was out of spec. Harmless with IDACMAG = 0, but wrong.
+constexpr uint8_t IDACMUX_NO_CONNECTION = 0xBB;
+
 // -- Load cell channel ADC config ------------------------------------------
 // Differential pair on AIN0(+)/AIN1(-).
 constexpr uint8_t LOADCELL_MUXP = 0x00;  // AIN0 (+)
 constexpr uint8_t LOADCELL_MUXN = 0x01;  // AIN1 (-)
 
 // REFMUX 0x24 = RMUXP(AVDD)/RMUXN(AVSS): ratiometric against VEX = 5.22 V, so
-// excitation drift cancels out. 0x00 would select the internal 2.5 V reference,
-// which configure() never enables via the POWER register.
+// excitation drift cancels out. 0x00 would select the internal 2.5 V reference, which is
+// powered (POWER.INTREF defaults on; ADS_POWER_VALUE keeps it on) but unused here.
+// Datasheet 9.3.8.3 recommends taking the reference from the bridge excitation on the
+// external reference pins instead of AVDD for precision work — a hardware change.
 constexpr uint8_t LOADCELL_REFMUX = 0x24;
 
 // -- Boot tare --------------------------------------------------------------

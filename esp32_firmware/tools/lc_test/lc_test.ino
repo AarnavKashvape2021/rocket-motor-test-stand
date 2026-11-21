@@ -126,7 +126,7 @@ void configureADC() {
     writeReg(REG_MODE2, (uint8_t)((GAIN_32 << 4) | DR_1200));
     writeReg(REG_INPMUX, 0x01);                          // AIN0(+) / AIN1(-)
     writeReg(REG_REFMUX, 0x24);                          // AVDD/AVSS ratiometric
-    writeReg(REG_IDACMUX, 0xFF);                         // excitation current sources off
+    writeReg(REG_IDACMUX, 0xBB);                         // IDACs to "no connection" (0xFF is reserved)
     writeReg(REG_IDACMAG, 0x00);
 }
 
