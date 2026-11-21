@@ -189,3 +189,10 @@ def test_scale_override(tmp_path):
     db.decode(_write_capture(tmp_path, _true_signal()), out, raw_only=False,
               recover_misaligned=True, scale=2 * SCALE)
     assert abs(max(float(r['force_n']) for r in _read_rows(out)) - 2 * 28_000_000 * SCALE) < 0.02
+
+
+def test_tare_window_with_no_samples_is_an_error(tmp_path, capsys):
+    rc = db.decode(_write_capture(tmp_path, _true_signal()), tmp_path / 'o.csv', raw_only=False,
+                   recover_misaligned=True, tare_window=(50.0, 60.0))
+    assert rc == 2
+    assert 'no samples in --tare-window' in capsys.readouterr().err
