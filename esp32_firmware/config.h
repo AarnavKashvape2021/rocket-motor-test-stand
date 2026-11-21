@@ -159,7 +159,10 @@ constexpr uint32_t WARNING_DURATION_S   = 5;   // Final warning phase (solid red
 // -- Firing & post-burn -----------------------------------------------------
 // FIRE_CAPTURE_DURATION_S: full-rate capture window starting from MOSFET on.
 // Longer than the MOSFET pulse to catch pre-ignition lag, full burn, and tail-off.
-constexpr uint32_t FIRE_CAPTURE_DURATION_S = 7;   // seconds of full-rate burst data
+// Static fire 2's thrust began 4.30 s after gate-on (2.3 s after the 2 s pulse ended)
+// and ended at 5.32 s, so the old 7 s window kept only 1.7 s of margin. 12 s covers a
+// delay over twice that long; at 4800 SPS the burst file is only ~0.23 MB.
+constexpr uint32_t FIRE_CAPTURE_DURATION_S = 12;  // seconds of full-rate burst data
 constexpr uint32_t POSTBURN_DURATION_S     = 20;  // seconds of post-burn monitoring
 
 // -- CSV decimation ---------------------------------------------------------

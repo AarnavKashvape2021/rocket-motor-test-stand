@@ -10,7 +10,7 @@
   - The ADC task priority is `static_assert`ed below the esp_timer task, so a busy ADC loop cannot starve the cutoff.
 - **No re-entrant fire.** A second `fire()` call during a pulse is ignored; the pulse cannot be extended.
 - **Watchdog.** The ADC and state tasks are subscribed to the IDF task watchdog (8 s, panic → reset). The SD task is deliberately not subscribed, so a wedged card costs data but never resets the stand mid-burn. After any reset the pull-downs hold the gates LOW.
-- **Fatal init halts.** If the ADC does not respond, or the frame ring cannot be allocated, the firmware forces the gates safe and blinks red forever. The state machine never starts, so the button cannot begin a countdown.
+- **Fatal init halts.** If the ADC does not respond, any ADS1262 register fails its boot read-back, or the frame ring cannot be allocated, the firmware forces the gates safe and blinks red forever. The state machine never starts, so the button cannot begin a countdown.
 - **Abort.** A second button press during COUNTDOWN (first 25 s) or WARNING (last 5 s) cancels back to IDLE. Once FIRING starts it cannot be cancelled from the button.
 - **No continuity sensing.** No sense circuit is fitted; the firmware always reports `CONT_GOOD`. Check igniter continuity by hand with a meter **before** connecting the firing supply.
 
@@ -32,7 +32,7 @@
 1. Check the serial boot log:
    - `[ADC] verifyId... OK`
    - tare converged
-   - `MODE2=0x..` matches the expected value
+   - `[ADC] register check OK (9 registers)`
    - SD logger `OK`
    - ring allocated
 2. Confirm the stand is IDLE (green solid, blue heartbeat).
@@ -43,9 +43,10 @@
 - To abort, press the button again before FIRING. The last 5 s are red solid plus buzzer.
 
 **After the test**
-1. Wait for POSTBURN (20 s) to end and IDLE to return.
-2. Disable the firing supply and disconnect the igniter before approaching.
-3. Recover the SD card (`ARROW_nnnn.csv`, `BURST_nnnn.bin/.json`) and log any anomalies.
+1. Wait for POSTBURN (20 s) to end and IDLE to return. That is 32 s after T-0: 12 s FIRING plus 20 s POSTBURN.
+2. **If no ignition was seen, treat it as a hang-fire.** The motor can still light. Static fire 2 lit 2.3 s after the igniter current had stopped (4.3 s after T-0). Keep clear for at least 60 s after T-0 before approaching.
+3. Disable the firing supply and disconnect the igniter before approaching.
+4. Recover the SD card (`ARROW_nnnn.csv`, `BURST_nnnn.bin/.json`) and log any anomalies.
 
 ## Change control
 

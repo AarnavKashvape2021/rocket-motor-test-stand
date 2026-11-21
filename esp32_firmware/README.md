@@ -89,7 +89,7 @@ PSRAM, so they are free for ADS CS/START.
 
 ```
 IDLE --press--> COUNTDOWN (25 s, red 2 Hz) --> WARNING (5 s, red solid + buzzer)
-     --> FIRING (7 s capture, 2 s MOSFET pulse) --> POSTBURN (20 s) --> IDLE
+     --> FIRING (12 s capture, 2 s MOSFET pulse) --> POSTBURN (20 s) --> IDLE
 ```
 
 A second press during COUNTDOWN or WARNING cancels and returns to IDLE.
