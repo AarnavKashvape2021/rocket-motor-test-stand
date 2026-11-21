@@ -385,11 +385,13 @@ void setup() {
 
     // Both of these write NVS, i.e. internal flash. They must happen here, before the
     // ADC task exists — a flash write halts the other core for milliseconds at a time.
-    cal = loadCalibration();
+    CalSource calSource = CalSource::Theoretical;
+    cal = loadCalibration(&calSource);
     const uint32_t sessionId = nextSessionId();
-    Serial.printf("[ARROW] session %lu   scale=%.6g N/count%s\n",
+    Serial.printf("[ARROW] session %lu   scale=%.6g N/count (%s)\n",
                   (unsigned long)sessionId, cal.scale,
-                  (cal.scale == DEFAULT_N_PER_COUNT) ? " (datasheet default)" : " (stored)");
+                  calSource == CalSource::Nvs    ? "NVS" :
+                  calSource == CalSource::Config ? "config.h" : "theoretical");
 
     Serial.print("[ARROW] SD logger begin... ");
     if (!logger.begin(sessionId, cal)) {

@@ -129,6 +129,21 @@ python esp32_firmware/tools/decode_burst.py BURST_0005.bin --recover-misaligned
 
 The recovery is exact. The 6th byte clocked on every read was the ADC repeating the data's top byte, so each stored sample is the true count rotated by one byte. The decoder also checks the stored PGA/REF frame flags (really bits of that top byte) against the rebuilt values and prints `status flags match on N/N frames`. Static fire 2 matches on 266/266.
 
+The decoder also re-zeroes or re-scales a capture: `--tare-window START END` (median of a quiet span before ignition) and `--scale N_PER_COUNT` (a newer calibration).
+
+### Calibrating the load cell
+
+Until calibrated, force uses the theoretical scale from `config.h`: a 300 kg cell at 2.000 mV/V, about 2.14e-5 N/count. The boot log shows the source in use: `(theoretical)`, `(config.h)` or `(NVS)`.
+
+1. Flash `tools/lc_test` with `CAL_MODE = 1` and open the Serial Monitor at 115200.
+2. With the cell unloaded, let the tare settle. Then hang at least three known masses (5, 10, 20 kg), loading them up and then back down, and note the tared counts for each.
+3. Fit N/count as the slope of (mass × 9.80665) against counts. Check the residuals; loading and unloading should agree.
+4. Put the slope in `CALIBRATED_N_PER_COUNT` in `config.h`, flash `esp32_firmware`, and confirm the boot log says `(config.h)`.
+5. Check a fourth mass reads within 0.5%.
+6. Re-decode older captures with `decode_burst.py --scale <value>`.
+
+`lc_test` runs a different data rate and filter than the main firmware. That doesn't matter: the ADS1262's sinc filters have unity DC gain, so N/count carries over.
+
 ---
 
 ## Why this is not just the Teensy sketch with the pins changed

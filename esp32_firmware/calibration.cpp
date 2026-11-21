@@ -3,23 +3,32 @@
 #include "calibration.h"
 #include <Preferences.h>
 
-Calibration loadCalibration() {
+Calibration loadCalibration(CalSource* source) {
     Calibration cal = {0, DEFAULT_N_PER_COUNT};
+    CalSource   src = CalSource::Theoretical;
+
+    if (CALIBRATED_N_PER_COUNT > 0.0f) {
+        cal.scale = CALIBRATED_N_PER_COUNT;
+        src       = CalSource::Config;
+    }
 
     Preferences prefs;
-    if (!prefs.begin(NVS_NAMESPACE, /*readOnly=*/true)) {
-        // Namespace does not exist yet (first ever boot) — defaults are correct.
-        return cal;
+    // A missing namespace (first ever boot) leaves the defaults above in place.
+    if (prefs.begin(NVS_NAMESPACE, /*readOnly=*/true)) {
+        cal.offset = prefs.getInt(NVS_KEY_OFFSET, 0);
+        if (prefs.isKey(NVS_KEY_SCALE)) {
+            const float stored = prefs.getFloat(NVS_KEY_SCALE, 0.0f);
+            // A zero or non-finite scale would silently flatten every force reading to
+            // 0, which reads as "the motor produced no thrust" rather than as a fault.
+            if (isfinite(stored) && stored != 0.0f) {
+                cal.scale = stored;
+                src       = CalSource::Nvs;
+            }
+        }
+        prefs.end();
     }
-    cal.offset = prefs.getInt(NVS_KEY_OFFSET, 0);
-    cal.scale  = prefs.getFloat(NVS_KEY_SCALE, DEFAULT_N_PER_COUNT);
-    prefs.end();
 
-    // A zero or non-finite scale would silently flatten every force reading to 0,
-    // which reads as "the motor produced no thrust" rather than as a fault.
-    if (!isfinite(cal.scale) || cal.scale == 0.0f) {
-        cal.scale = DEFAULT_N_PER_COUNT;
-    }
+    if (source != nullptr) *source = src;
     return cal;
 }
 

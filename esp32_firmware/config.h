@@ -148,6 +148,12 @@ constexpr float LOADCELL_FS_V       = LOADCELL_SENSITIVITY_MV * LOADCELL_EXCITAT
 constexpr float DEFAULT_N_PER_COUNT =
     LOADCELL_CAPACITY_N / (2147483648.0f * (LOADCELL_FS_V / ADC_FULLSCALE_V));
 
+// Measured newtons-per-count from a known-mass calibration (README "Calibrating the load
+// cell"). 0 = not calibrated yet, use DEFAULT_N_PER_COUNT. A value stored in NVS (runtime
+// calibration, once protocol v3's SET_CALIB exists) takes precedence over this one; the
+// boot log names which source is in use.
+constexpr float CALIBRATED_N_PER_COUNT = 0.0f;
+
 // -- Safety defaults --------------------------------------------------------
 constexpr uint16_t DEFAULT_FIRE_PULSE_MS = 2000;  // MOSFET on-time in ms
 constexpr uint8_t  WATCHDOG_TIMEOUT_S    = 8;     // Task watchdog timeout
