@@ -48,8 +48,10 @@ public:
     // Append an event row and sync the CSV immediately.
     void logEvent(const char* label, uint32_t t_us);
 
-    // Open BURST_nnnn.bin and switch frame routing to full-rate binary.
-    void beginBurst();
+    // Open BURST_nnnn.bin and switch frame routing to full-rate binary. fireStartUs is
+    // micros() at gate-on (g_fireStartUs); the sidecar records it so the decoder knows
+    // where in the burst the gates switched, instead of only "somewhere in frame 0".
+    void beginBurst(uint32_t fireStartUs);
 
     // Close the burst file, write the metadata sidecar, resume CSV routing.
     void endBurst();
@@ -85,6 +87,7 @@ private:
     uint32_t _burstSamples;
     uint32_t _burstFrames;
     uint32_t _burstFirstUs;
+    uint32_t _burstFireUs;
     uint32_t _writeErrors;
     uint32_t _bytesWritten;
     uint32_t _maxWriteUs;

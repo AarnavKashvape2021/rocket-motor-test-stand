@@ -25,8 +25,10 @@ Usage:
     python decode_burst.py BURST_0001.bin --raw-only
     python decode_burst.py BURST_0001.bin --tare-window 0.1 4.0   # re-zero on quiet data
     python decode_burst.py BURST_0001.bin --scale 2.1406e-05     # calibrated N/count
+    python decode_burst.py BURST_0001.bin --t0-at-fire           # t = 0 at gate-on
 
-Metadata (sample rate, tare offset, N/count scale) is read from the sidecar
+Metadata (sample rate, tare offset, N/count scale, and from 2026-11-24 the gate-on time
+fire_start_t_us and gate_pulse_ms) is read from the sidecar
 BURST_nnnn.json written alongside the .bin. If the sidecar is missing — e.g. power was
 lost mid-burn before it could be written — built-in defaults matching config.h are used
 and a warning is printed.
@@ -154,7 +156,8 @@ def measured_rate(frames: list[tuple[int, int, int]], fallback: float) -> float:
 def decode(bin_path: Path, out_path: Path, raw_only: bool,
            recover_misaligned: bool = False,
            tare_window: tuple[float, float] | None = None,
-           scale: float | None = None) -> int:
+           scale: float | None = None,
+           t0_at_fire: bool = False) -> int:
     meta, had_sidecar = load_metadata(bin_path)
     if not had_sidecar:
         print(f"warning: no sidecar {bin_path.with_suffix('.json').name}; "
@@ -262,6 +265,25 @@ def decode(bin_path: Path, out_path: Path, raw_only: bool,
             k += 1
     raws = [v for _, _, samples in frames for v in samples]
 
+    # Gate-on time, from the sidecar's fire_start_t_us (micros() when the MOSFETs were
+    # switched on, same clock as the frame stamps). Captures before it was recorded only
+    # say gate-on is somewhere in the first frame. The difference is taken as a signed
+    # 32-bit value so a micros() wrap between the two stamps does not matter.
+    gate_on_s: float | None = None
+    if "fire_start_t_us" in meta and frames:
+        d_us = (int(meta["fire_start_t_us"]) - t0_us) & 0xFFFFFFFF
+        if d_us >= 1 << 31:
+            d_us -= 1 << 32
+        gate_on_s = d_us / 1_000_000.0
+    if t0_at_fire:
+        if gate_on_s is None:
+            print("error: --t0-at-fire needs fire_start_t_us in the sidecar; this capture "
+                  "predates it", file=sys.stderr)
+            return 2
+        # Shift before the tare window, so every time the user passes or reads back is in
+        # the same time base.
+        times = [t - gate_on_s for t in times]
+
     if tare_window is not None:
         lo, hi = tare_window
         window = [v for t, v in zip(times, raws) if lo <= t < hi]
@@ -286,6 +308,15 @@ def decode(bin_path: Path, out_path: Path, raw_only: bool,
     print(f"{bin_path.name}: {frames_read} frames, {total_samples} samples, "
           f"{duration:.3f} s at {rate:.1f} SPS -> {out_path.name}")
     print(f"  sample rate {rate:.1f} SPS measured (sidecar {nominal_rate:.0f})", file=sys.stderr)
+    if gate_on_s is not None:
+        shift = gate_on_s if t0_at_fire else 0.0
+        on_s = gate_on_s - shift
+        pulse_ms = meta.get("gate_pulse_ms")
+        if pulse_ms is not None:
+            print(f"  gate on at t={on_s:.4f} s, off at t={on_s + float(pulse_ms) / 1000.0:.4f} s "
+                  f"({int(pulse_ms)} ms pulse)", file=sys.stderr)
+        else:
+            print(f"  gate on at t={on_s:.4f} s", file=sys.stderr)
 
     if recover_misaligned:
         print(f"  recovered misaligned capture: tare offset {offset} counts "
@@ -343,6 +374,10 @@ def main() -> int:
                          "(pick a quiet span before ignition); overrides the sidecar tare")
     ap.add_argument("--scale", type=float, default=None, metavar="N_PER_COUNT",
                     help="newtons per count, overriding the sidecar (e.g. a newer calibration)")
+    ap.add_argument("--t0-at-fire", action="store_true",
+                    help="put t = 0 at gate-on (needs fire_start_t_us in the sidecar), so "
+                         "thrust onset reads directly as the ignition delay; --tare-window "
+                         "is then in the same shifted time base")
     args = ap.parse_args()
 
     if not args.binfile.is_file():
@@ -356,7 +391,7 @@ def main() -> int:
 
     tare_window = tuple(args.tare_window) if args.tare_window else None
     return decode(args.binfile, out_path, args.raw_only, args.recover_misaligned,
-                  tare_window=tare_window, scale=args.scale)
+                  tare_window=tare_window, scale=args.scale, t0_at_fire=args.t0_at_fire)
 
 
 if __name__ == "__main__":

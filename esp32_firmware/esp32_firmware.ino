@@ -301,7 +301,7 @@ static void sdTask(void*) {
             const bool reachedStart = ((int32_t)(f->t_us + FRAME_SPAN_US - start) >= 0);
 
             if (reachedStart && !afterWindow && !logger.isBurstMode()) {
-                logger.beginBurst();
+                logger.beginBurst(start);
             }
             if (afterWindow) {
                 if (logger.isBurstMode()) {

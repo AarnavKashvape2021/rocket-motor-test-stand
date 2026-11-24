@@ -11,7 +11,7 @@ static SPIClass s_sdSpi(HSPI);
 SDLogger::SDLogger()
     : _ready(false), _burst(false), _sessionId(0),
       _cal{0, DEFAULT_N_PER_COUNT},
-      _decimCounter(0), _burstSamples(0), _burstFrames(0), _burstFirstUs(0),
+      _decimCounter(0), _burstSamples(0), _burstFrames(0), _burstFirstUs(0), _burstFireUs(0),
       _writeErrors(0), _bytesWritten(0), _maxWriteUs(0), _csvLen(0)
 {
 }
@@ -128,7 +128,7 @@ void SDLogger::logEvent(const char* label, uint32_t t_us) {
     flushCsv();
 }
 
-void SDLogger::beginBurst() {
+void SDLogger::beginBurst(uint32_t fireStartUs) {
     if (!_ready || _burst) return;
 
     // Commit everything pending before switching modes, so the CSV is consistent up
@@ -147,6 +147,7 @@ void SDLogger::beginBurst() {
     _burstSamples = 0;
     _burstFrames  = 0;
     _burstFirstUs = 0;
+    _burstFireUs  = fireStartUs;
     _burst        = true;
     Serial.print("[SD] burst capture -> "); Serial.println(path);
 }
@@ -185,6 +186,8 @@ void SDLogger::_writeSidecar() {
         "  \"frames_written\": %lu,\n"
         "  \"samples_written\": %lu,\n"
         "  \"first_frame_t_us\": %lu,\n"
+        "  \"fire_start_t_us\": %lu,\n"   // gate-on, same micros() clock as the frames
+        "  \"gate_pulse_ms\": %u,\n"
         "  \"write_errors\": %lu\n"
         "}\n",
         (unsigned long)_sessionId,
@@ -199,6 +202,8 @@ void SDLogger::_writeSidecar() {
         (unsigned long)_burstFrames,
         (unsigned long)_burstSamples,
         (unsigned long)_burstFirstUs,
+        (unsigned long)_burstFireUs,
+        (unsigned)DEFAULT_FIRE_PULSE_MS,
         (unsigned long)_writeErrors);
 
     if (n > 0) j.write((const uint8_t*)buf, (size_t)n);

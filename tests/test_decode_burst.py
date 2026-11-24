@@ -196,3 +196,53 @@ def test_tare_window_with_no_samples_is_an_error(tmp_path, capsys):
                    recover_misaligned=True, tare_window=(50.0, 60.0))
     assert rc == 2
     assert 'no samples in --tare-window' in capsys.readouterr().err
+
+
+def _fixed_capture(tmp_path, sidecar_extra, n_frames=3, t0_us=1_000_000, step_us=211_619):
+    """A post-fix (ads_interface 4) capture at 4800 SPS: constant raw 1000 counts."""
+    frames = []
+    for seq in range(n_frames):
+        header = struct.pack('<IIIHH', db.MAGIC, 100 + seq, (t0_us + seq * step_us) & 0xFFFFFFFF,
+                             db.SAMPLES_PER_FRAME, 0)
+        frames.append(header + struct.pack(f'<{db.SAMPLES_PER_FRAME}i', *([1000] * db.SAMPLES_PER_FRAME)))
+    bin_path = tmp_path / 'BURST_0056.bin'
+    bin_path.write_bytes(b''.join(frames))
+    meta = {'sample_rate_sps': 4800, 'tare_offset_counts': 0, 'scale_n_per_count': SCALE,
+            'ads_interface': 4}
+    meta.update(sidecar_extra)
+    bin_path.with_suffix('.json').write_text(json.dumps(meta))
+    return bin_path
+
+
+def test_reports_gate_times_from_sidecar(tmp_path, capsys):
+    bin_path = _fixed_capture(tmp_path, {'first_frame_t_us': 1_000_000,
+                                         'fire_start_t_us': 1_083_200, 'gate_pulse_ms': 2000})
+    assert db.decode(bin_path, tmp_path / 'o.csv', raw_only=True) == 0
+    err = capsys.readouterr().err
+    assert 'gate on at t=0.0832 s' in err
+    assert 'off at t=2.0832 s' in err
+
+
+def test_t0_at_fire_shifts_time_to_gate_on(tmp_path):
+    bin_path = _fixed_capture(tmp_path, {'fire_start_t_us': 1_083_200, 'gate_pulse_ms': 2000})
+    out = tmp_path / 'o.csv'
+    assert db.decode(bin_path, out, raw_only=True, t0_at_fire=True) == 0
+    t = [float(r['t_s']) for r in _read_rows(out)]
+    assert abs(t[0] - (-0.0832)) < 1e-6
+    assert all(b > a for a, b in zip(t, t[1:]))
+
+
+def test_gate_time_survives_micros_wrap(tmp_path, capsys):
+    first = 0xFFFFFFFF - 50_000                    # frame stamped 50 ms before the wrap
+    fire = (first + 83_200) & 0xFFFFFFFF           # gate on 83.2 ms later, after the wrap
+    bin_path = _fixed_capture(tmp_path, {'fire_start_t_us': fire, 'gate_pulse_ms': 2000},
+                              t0_us=first)
+    assert db.decode(bin_path, tmp_path / 'o.csv', raw_only=True) == 0
+    assert 'gate on at t=0.0832 s' in capsys.readouterr().err
+
+
+def test_t0_at_fire_needs_fire_time_in_sidecar(tmp_path, capsys):
+    bin_path = _fixed_capture(tmp_path, {})
+    rc = db.decode(bin_path, tmp_path / 'o.csv', raw_only=True, t0_at_fire=True)
+    assert rc == 2
+    assert 'fire_start_t_us' in capsys.readouterr().err
