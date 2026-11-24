@@ -152,7 +152,14 @@ constexpr float DEFAULT_N_PER_COUNT =
 // cell"). 0 = not calibrated yet, use DEFAULT_N_PER_COUNT. A value stored in NVS (runtime
 // calibration, once protocol v3's SET_CALIB exists) takes precedence over this one; the
 // boot log names which source is in use.
-constexpr float CALIBRATED_N_PER_COUNT = 0.0f;
+//
+// 2026-11-24 bench calibration (test casing resting on the cell, gain 32, AVDD reference):
+// 460.96 counts/g, least-squares over 12 plateaus with weighed masses 519 / 538 / 2045 g
+// (+-1 g), loading and unloading. Residual rms 1.9 g, worst 3.9 g, no hysteresis beyond
+// the +-3k-count baseline shifts from handling. That is -0.61% from DEFAULT_N_PER_COUNT.
+// The 5 kg weights (labelled 5.25 kg, +-10 g) read 2-4% light and moved with placement
+// (the pair read 10.05 kg alone, 10.17 kg stacked), so they were left out of the fit.
+constexpr float CALIBRATED_N_PER_COUNT = 2.1275e-5f;
 
 // -- Safety defaults --------------------------------------------------------
 constexpr uint16_t DEFAULT_FIRE_PULSE_MS = 2000;  // MOSFET on-time in ms
