@@ -65,8 +65,14 @@ public:
     // Not for use while streaming.
     uint8_t verifyRegisters();
 
-    // Self offset calibration (ADC1). Call once at boot after configure().
-    void sfocal();
+    // ADC1 system offset calibration (SYOCAL1). Measures the live input, i.e. the bridge's
+    // own zero offset plus whatever load is on the cell, and stores it in OFCAL, so it acts
+    // as a hardware tare. Call once at boot after configure(). Keeps the OFCAL value so
+    // recover() can restore it. Leaves ADC1 converting.
+    void systemOffsetCal();
+
+    // OFCAL from the last systemOffsetCal(), in 32-bit output counts (1 OFCAL LSB = 256).
+    int32_t offsetCalCounts() const;
 
     // Write MODE2 = (gain << 4) | drCode. Pass a DR_* code from config.h.
     void setDataRate(uint8_t drCode);
@@ -84,8 +90,8 @@ public:
     // Read the 6-byte frame with the transaction already held and DRDY already low.
     void readStreaming(int32_t& raw, uint8_t& status);
 
-    // Recover a wedged ADC: hardware reset, re-apply registers, restart conversions.
-    // Safe to call from the streaming path — it closes and reopens the stream itself.
+    // Recover a wedged ADC: hardware reset, re-apply registers and the saved OFCAL, restart
+    // conversions. Safe to call from the streaming path — it closes and reopens the stream itself.
     void recover();
 
     // -- diagnostics --------------------------------------------------------
@@ -99,6 +105,8 @@ private:
     uint8_t     _cs, _start, _reset, _drdy;
     bool        _streaming;
     uint32_t    _resetCount;
+    uint8_t     _ofcal[3];     // OFCAL0..2 (LSB first) saved by systemOffsetCal()
+    bool        _ofcalSaved;
 
     void    _writeReg(uint8_t reg, uint8_t value);
     uint8_t _readReg(uint8_t reg);

@@ -211,7 +211,11 @@ the fire pulse or a cancel press.
   and MODE1 selects a sinc filter instead of the FIR power-on default. Getting MODE2
   backwards is what silently ran the Teensy at 50 SPS with the PGA bypassed. `setup()`
   now reads back all nine registers it writes and halts on any mismatch.
-- The iterative boot tare (converges to ±0.1%, zeroes whatever load is present).
+- The iterative boot tare zeroes whatever load is present. It stops once two passes agree
+  within `TARE_STABLE_COUNTS` (2500 counts, about 0.05 N) and uses their mean. Before that,
+  the ADC's system offset calibration (SYOCAL1, `systemOffsetCal()`) has already
+  subtracted the bridge offset and preload in hardware. `recover()` restores that
+  calibration after an ADC reset.
 - `calibration.h` keeps a `saveCalibration()` that nothing currently calls — the same
   arrangement as the Teensy's `calibration.cpp`. It is the hook for a span calibration.
 

@@ -260,7 +260,7 @@ constexpr uint8_t ADS_CMD_STOP1   = 0x0A;
 constexpr uint8_t ADS_CMD_RDATA1  = 0x12;
 constexpr uint8_t ADS_CMD_RREG    = 0x20;  // | (reg_addr & 0x1F)
 constexpr uint8_t ADS_CMD_WREG    = 0x40;  // | (reg_addr & 0x1F)
-constexpr uint8_t ADS_CMD_SFOCAL1 = 0x16;  // Self offset calibration (ADC1)
+constexpr uint8_t ADS_CMD_SYOCAL1 = 0x16;  // ADC1 system offset calibration (SFOCAL1, self, is 0x19)
 
 // -- ADS1262 DATA RATE codes (MODE2 bits [3:0]) ----------------------------
 constexpr uint8_t DR_2P5   = 0x00;
@@ -400,7 +400,14 @@ constexpr uint8_t LOADCELL_REFMUX = 0x24;
 // -- Boot tare --------------------------------------------------------------
 constexpr uint16_t ZERO_SAMPLE_COUNT = 200;   // samples averaged per tare iteration
 constexpr uint8_t  TARE_MAX_ITER     = 10;
-constexpr float    TARE_STABLE_PCT   = 0.1f;  // converged when two passes agree within +/-0.1%
+// Converged when two consecutive pass averages agree within this many counts. It is an
+// absolute band, not a percentage of the zero. The boot SYOCAL1 (systemOffsetCal) leaves
+// the zero within about +-10k counts, so the old "0.1% of the zero" test demanded agreement
+// within ~10 counts and never passed: every boot on 2026-11-24 ran all 10 passes. 2500
+// counts is about 0.05 N (5 g) at 2.13e-5 N/count. Two 200-sample means at 400 SPS
+// differed by a median of ~360 counts on the bench, so a still stand settles in 2 passes,
+// and a disturbed one keeps iterating.
+constexpr int32_t  TARE_STABLE_COUNTS = 2500;
 // Boot-time taring is not latency critical, and 400 SPS has a 2.5 ms period, so use
 // a generous DRDY timeout here rather than the tight full-rate one.
 constexpr uint32_t TARE_DRDY_TIMEOUT_US = 50000;

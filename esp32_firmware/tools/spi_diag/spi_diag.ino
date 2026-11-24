@@ -17,7 +17,7 @@
 //   2. Write/read patterns on OFCAL0..2 (offset calibration; restored to 0 after).
 //      Registers that hold 0x00 can only show 0->1 errors; this covers both ways.
 //   3. Boot cycles: hardware reset -> configure -> START1 -> tare-style MODE2
-//      rewrites -> verify, the firmware's own sequence minus SFOCAL and the tare.
+//      rewrites -> verify, the firmware's own sequence minus the offset calibration and the tare.
 //   4. Conversion data with the ADS1262 check byte on: checksum mode (INTERFACE
 //      CRC=01), then CRC mode (CRC=10). Counts corrupted sample frames, which the
 //      firmware cannot see because it runs with the check byte off. Two formula

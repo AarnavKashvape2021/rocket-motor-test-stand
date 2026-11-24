@@ -76,7 +76,7 @@ static TaskHandle_t  h_state = nullptr;
 
 // ── Boot tare ─────────────────────────────────────────────────────────────
 // Iterative zeroing at 400 SPS: repeat until two consecutive averages agree within
-// TARE_STABLE_PCT. Zeroes whatever load is currently on the cell, so the stand does
+// TARE_STABLE_COUNTS, then use their mean. Zeroes whatever load is on the cell, so the stand does
 // not need to be unloaded first. Runs entirely before the ADC task exists, so it has
 // exclusive use of the SPI bus and cannot disturb a live capture.
 static int32_t bootTare() {
@@ -116,12 +116,17 @@ static int32_t bootTare() {
             break;
         }
 
-        if (iter > 0) {
-            const int32_t threshold = (int32_t)(fabsf((float)zero) * TARE_STABLE_PCT / 100.0f);
-            if (delta <= threshold) {
-                Serial.printf("[ADC] tare stable (%.1f%% convergence)\n", TARE_STABLE_PCT);
-                break;
-            }
+        if (iter > 0 && delta <= TARE_STABLE_COUNTS) {
+            // Two passes agree, so their mean has twice the samples behind it.
+            zero = (int32_t)(((int64_t)zero + (int64_t)prev) / 2);
+            Serial.printf("[ADC] tare stable: passes agree within %ld counts, zero=%ld\n",
+                          (long)TARE_STABLE_COUNTS, (long)zero);
+            break;
+        }
+        if (iter + 1 == TARE_MAX_ITER) {
+            Serial.printf("[ADC] !! tare did not settle in %u passes (last delta %ld counts): "
+                          "was the stand touched? Using the last pass.\n",
+                          (unsigned)TARE_MAX_ITER, (long)delta);
         }
         prev = zero;
         delay(100);
@@ -411,9 +416,11 @@ void setup() {
     }
     Serial.println("OK");
 
-    Serial.print("[ADC] SFOCAL... ");
-    adc.sfocal();
-    Serial.println("done");
+    // System offset calibration (SYOCAL1): the ADC measures the load cell as it sits now
+    // and subtracts that in hardware, so the boot zero lands near 0 counts.
+    Serial.print("[ADC] system offset cal (SYOCAL1)... ");
+    adc.systemOffsetCal();
+    Serial.printf("OFCAL=%ld counts\n", (long)adc.offsetCalCounts());
 
     Serial.println("[ADC] startContinuous");
     adc.startContinuous();

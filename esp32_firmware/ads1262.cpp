@@ -17,7 +17,7 @@ ADS1262::ADS1262(SPIClass& spi, uint8_t csPin, uint8_t startPin,
     : _spi(spi),
       _settings(ADS_SPI_BAUDRATE, MSBFIRST, SPI_MODE1),
       _cs(csPin), _start(startPin), _reset(resetPin), _drdy(drdyPin),
-      _streaming(false), _resetCount(0)
+      _streaming(false), _resetCount(0), _ofcal{0, 0, 0}, _ofcalSaved(false)
 {
 }
 
@@ -170,15 +170,40 @@ bool ADS1262::verifyId() {
     return id != 0x00 && (id & 0xE0) == 0x00;
 }
 
-void ADS1262::sfocal() {
-    // The ADS1262 must already be converting before SFOCAL1 is accepted.
-    // Sequence: START1 -> settle -> SFOCAL1 -> wait for completion -> START1.
+void ADS1262::systemOffsetCal() {
+    // SYOCAL1 (0x16), the ADC1 *system* offset calibration. Until 2026-11-24 this was
+    // named SFOCAL, but SFOCAL1 (self offset: PGA inputs shorted internally, INPMUX = FFh)
+    // is 0x19 (datasheet 9.4.9.2-3 and the command table). The firmware has always sent
+    // 0x16, and bench B1-B7 were validated with it. With the load cell connected, SYOCAL1
+    // averages 16 conversions of the live input (the bridge's own zero offset plus
+    // whatever load is on the cell) and writes that to OFCAL. That makes it a hardware
+    // tare: the boot zero lands near 0 instead of at the bridge offset (about -1.9M counts
+    // on the bench cell). bootTare() zeroes the remainder in software. OFCAL is subtracted
+    // before FSCAL, which stays at unity (datasheet eq. 22), so the N/count scale is unchanged.
+    //
+    // The ADS1262 must already be converting before SYOCAL1 is accepted.
     _sendCmd(ADS_CMD_START1);
     delay(50);
-    _sendCmd(ADS_CMD_SFOCAL1);
-    delay(500);   // SFOCAL1 stops the ADC when it completes
+    _sendCmd(ADS_CMD_SYOCAL1);
+    delay(500);   // 16 conversions at the operational rate take a few ms; generous
+
+    // Keep the result for recover(). A hardware reset clears OFCAL to 0, which would step
+    // the zero by the whole bridge offset plus preload (~1.3M counts, ~28 N on the bench)
+    // for the rest of the run. Read with conversions stopped (see verifyRegisters()).
+    _sendCmd(ADS_CMD_STOP1);
+    delay(5);
+    for (uint8_t i = 0; i < 3; i++) _ofcal[i] = _readReg((uint8_t)(REG_OFCAL0 + i));
+    _ofcalSaved = true;
+
     _sendCmd(ADS_CMD_START1);
     delay(100);
+}
+
+int32_t ADS1262::offsetCalCounts() const {
+    // 24-bit two's complement, aligned to the top 24 bits of the 32-bit output (Table 27).
+    const uint32_t u = ((uint32_t)_ofcal[2] << 16) | ((uint32_t)_ofcal[1] << 8) | _ofcal[0];
+    const int32_t  s = (u & 0x800000u) ? (int32_t)(u | 0xFF000000u) : (int32_t)u;
+    return s * 256;
 }
 
 void ADS1262::setDataRate(uint8_t drCode) {
@@ -254,6 +279,11 @@ void ADS1262::recover() {
     hardwareReset();
     delay(10);
     configure();
+    // The reset cleared OFCAL. Put the boot calibration back, or the zero would shift by the
+    // bridge offset plus preload and the sidecar tare would no longer match the data.
+    if (_ofcalSaved) {
+        for (uint8_t i = 0; i < 3; i++) _writeReg((uint8_t)(REG_OFCAL0 + i), _ofcal[i]);
+    }
     startContinuous();
     delay(30);
 
