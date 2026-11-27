@@ -3,7 +3,11 @@ Post-test motor analysis.
 All functions operate on numpy arrays (timestamps_s, force_n).
 """
 import numpy as np
+from scipy.ndimage import median_filter
 from core.config_shared import *
+
+# numpy 2.0 renamed trapz -> trapezoid; requirements still allow numpy 1.26.
+_trapezoid = getattr(np, "trapezoid", None) or np.trapz
 
 # NAR/TRA motor class boundaries (Newton-seconds)
 MOTOR_CLASSES = [
@@ -14,12 +18,37 @@ MOTOR_CLASSES = [
 ]
 
 
+def smoothed_force(timestamps_s: np.ndarray, force_n: np.ndarray,
+                   window_s: float = 0.001) -> np.ndarray:
+    """
+    Running median over an odd number of samples spanning window_s (minimum 1).
+
+    A median, not a mean: it removes few-sample spikes (igniter switching
+    transients, single-sample noise) completely while keeping the burn's
+    rising and falling edges where they are. At low sample rates the
+    window collapses to 1 sample and the data pass through unchanged.
+    """
+    force_n = np.asarray(force_n, dtype=float)
+    if len(force_n) < 2:
+        return force_n.copy()
+    dt = float(np.median(np.diff(timestamps_s)))
+    n = max(1, int(round(window_s / dt))) if dt > 0 else 1
+    n |= 1
+    return median_filter(force_n, size=n, mode='nearest')
+
+
 def detect_burn_window(timestamps_s: np.ndarray, force_n: np.ndarray,
-                       threshold_pct: float = BURN_THRESHOLD_PCT
+                       threshold_pct: float = BURN_THRESHOLD_PCT,
+                       max_gap_s: float = 0.020
                        ) -> tuple[int, int]:
     """
     Detect start and end indices of the burn window.
-    Burn starts/ends at threshold_pct * peak_force.
+
+    The window is the region around the smoothed peak where the smoothed
+    force stays above threshold_pct * peak, bridging dips below it that last
+    under max_gap_s. Static fire 2 needed both rules: its gate-on spike, 4.3 s
+    before ignition, must not open the window, and its thrust dipped to
+    -10 N for 3.5 ms during tail-off and then burned for another 77 ms.
 
     Returns:
         (start_idx, end_idx) indices in the arrays
@@ -27,16 +56,22 @@ def detect_burn_window(timestamps_s: np.ndarray, force_n: np.ndarray,
     if len(force_n) == 0:
         return 0, 0
 
-    peak_force = np.max(force_n)
-    threshold_force = peak_force * threshold_pct
-
-    above_threshold = force_n >= threshold_force
-    indices = np.where(above_threshold)[0]
-
-    if len(indices) == 0:
+    sm = smoothed_force(timestamps_s, force_n)
+    peak_idx = int(np.argmax(sm))
+    if sm[peak_idx] <= 0:
         return 0, 0
+    threshold_force = sm[peak_idx] * threshold_pct
 
-    return int(indices[0]), int(indices[-1])
+    above = np.nonzero(sm > threshold_force)[0]
+    dt = float(np.median(np.diff(timestamps_s))) if len(sm) > 1 else 0.0
+    max_gap = max(1, int(round(max_gap_s / dt))) if dt > 0 else 1
+    # Split the above-threshold samples wherever more than max_gap samples in a
+    # row fall below it; the burn is the group that contains the peak.
+    splits = np.nonzero(np.diff(above) > max_gap + 1)[0]
+    starts = np.r_[above[0], above[splits + 1]]
+    ends = np.r_[above[splits], above[-1]]
+    group = int(np.searchsorted(starts, peak_idx, side='right')) - 1
+    return int(starts[group]), int(ends[group])
 
 
 def total_impulse(timestamps_s: np.ndarray, force_n: np.ndarray,
@@ -51,7 +86,7 @@ def total_impulse(timestamps_s: np.ndarray, force_n: np.ndarray,
     t = timestamps_s[start_idx:end_idx + 1]
     f = force_n[start_idx:end_idx + 1]
 
-    impulse = np.trapz(f, t)
+    impulse = _trapezoid(f, t)
     return float(impulse)
 
 
@@ -60,13 +95,16 @@ def peak_thrust(timestamps_s: np.ndarray, force_n: np.ndarray,
     """
     Get peak thrust and the time at which it occurs.
 
+    The peak is taken from the smoothed force: at 38 kSPS a single sample
+    carries about +/-8 N of noise, and one spike would otherwise set it.
+
     Returns:
         (peak_force_n, peak_time_s)
     """
     if start_idx >= end_idx:
         return 0.0, 0.0
 
-    f = force_n[start_idx:end_idx + 1]
+    f = smoothed_force(timestamps_s[start_idx:end_idx + 1], force_n[start_idx:end_idx + 1])
     peak_force = float(np.max(f))
     peak_idx = int(np.argmax(f)) + start_idx
     peak_time_s = float(timestamps_s[peak_idx])

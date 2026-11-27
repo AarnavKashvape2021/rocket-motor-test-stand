@@ -33,6 +33,10 @@ constexpr uint8_t PIN_CS    = 17;
 constexpr uint8_t PIN_START = 16;
 constexpr uint8_t PIN_RESET = 4;
 constexpr uint8_t PIN_DRDY  = 21;   // active LOW
+// MOSFET gates (mirror of config.h MOSFET_GATE_PIN / _2). Never fired here; driven LOW
+// in setup() so the ignition outputs never float while this sketch runs.
+constexpr uint8_t PIN_GATE1 = 12;
+constexpr uint8_t PIN_GATE2 = 13;
 
 // -- ADS1262 registers / commands (mirror of config.h) ---------------------
 constexpr uint8_t REG_INTERFACE = 0x02;
@@ -119,13 +123,14 @@ void writeReg(uint8_t reg, uint8_t val) {
 }
 
 void configureADC() {
-    writeReg(REG_INTERFACE, 0x08);                       // STATUS byte, no CRC
+    writeReg(REG_INTERFACE, 0x04);                       // STATUS byte on, no checksum (Table 9-37;
+                                                         // 0x08 = TIMEOUT, status OFF -> data shifted)
     writeReg(REG_MODE0, 0x00);                           // no chop, no delay
     writeReg(REG_MODE1, 0x00);                           // sinc1 filter
     writeReg(REG_MODE2, (uint8_t)((GAIN_32 << 4) | DR_1200));
     writeReg(REG_INPMUX, 0x01);                          // AIN0(+) / AIN1(-)
     writeReg(REG_REFMUX, 0x24);                          // AVDD/AVSS ratiometric
-    writeReg(REG_IDACMUX, 0xFF);                         // excitation current sources off
+    writeReg(REG_IDACMUX, 0xBB);                         // IDACs to "no connection" (0xFF is reserved)
     writeReg(REG_IDACMAG, 0x00);
 }
 
@@ -155,6 +160,10 @@ bool readSample(int32_t& raw, uint8_t& status) {
 }
 
 void setup() {
+    // SAFETY: gates LOW before anything else.
+    pinMode(PIN_GATE1, OUTPUT); digitalWrite(PIN_GATE1, LOW);
+    pinMode(PIN_GATE2, OUTPUT); digitalWrite(PIN_GATE2, LOW);
+
     Serial.begin(115200);
     delay(200);
 

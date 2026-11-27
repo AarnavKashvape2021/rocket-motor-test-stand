@@ -17,7 +17,7 @@ ADS1262::ADS1262(SPIClass& spi, uint8_t csPin, uint8_t startPin,
     : _spi(spi),
       _settings(ADS_SPI_BAUDRATE, MSBFIRST, SPI_MODE1),
       _cs(csPin), _start(startPin), _reset(resetPin), _drdy(drdyPin),
-      _streaming(false), _resetCount(0)
+      _streaming(false), _resetCount(0), _ofcal{0, 0, 0}, _ofcalSaved(false)
 {
 }
 
@@ -78,35 +78,81 @@ uint8_t ADS1262::_readReg(uint8_t reg) {
     return val;
 }
 
-void ADS1262::configure() {
-    // INTERFACE: STATUS byte only (0x08). The CRC bit is ineffective on this chip.
-    _writeReg(REG_INTERFACE, INTERFACE_STATUS_ONLY);
+// Every register configure() writes, in write order, with the value it must read back.
+// One table for both directions, so the boot read-back can never drift from what was
+// written. Static fire 2 fired with INTERFACE wrong and only a printed warning.
+struct RegSetting {
+    uint8_t     reg;
+    uint8_t     value;
+    const char* name;
+};
+
+static const RegSetting kRegs[] = {
+    // POWER first: clears the RESET flag (STATUS bit 0) before anything else, and keeps
+    // the internal reference at its default.
+    {REG_POWER, ADS_POWER_VALUE, "POWER"},
+
+    // INTERFACE: STATUS byte on, checksum off (0x04) — the frame the read paths decode.
+    {REG_INTERFACE, INTERFACE_STATUS_ONLY, "INTERFACE"},
 
     // MODE0: per datasheet Table 9-38, CHOP is bits[5:4]. Leave chop off and DELAY
     // at zero (0x00) — plain back-to-back conversions. Chop roughly halves the
-    // effective DRDY rate, which is unaffordable at 38400 SPS.
-    _writeReg(REG_MODE0, 0x00);
+    // effective DRDY rate, and sinc4 already rejects what chop would.
+    {REG_MODE0, 0x00, "MODE0"},
 
-    // MODE1: FILTER[2:0] is bits[7:5]. The POR default is 0x80 = FIR, and FIR only
-    // supports 2.5/5/10/20 SPS (datasheet 9.3.10.2) — pairing it with a high MODE2.DR
-    // is an unsupported combination. Sinc1 (000) covers the whole 2.5-38400 SPS range.
-    _writeReg(REG_MODE1, 0x00);
+    // MODE1: FILTER[2:0] is bits[7:5]; sensor bias off. The POR default is 0x80 = FIR,
+    // which only supports 2.5/5/10/20 SPS (datasheet 9.3.10.2). LOADCELL_FILTER is
+    // checked against the data rate in config.h (sinc1-4 only exist up to 7200 SPS).
+    {REG_MODE1, LOADCELL_FILTER, "MODE1"},
 
     // MODE2: bit7=BYPASS, bits[6:4]=GAIN[2:0], bits[3:0]=DR[3:0]. The GAIN_* codes are
     // 3-bit (0-5) so placing them in bits[6:4] never sets BYPASS. Getting this field
     // order backwards is what silently ran the Teensy build at 50 SPS with the PGA
     // bypassed, so it is worth restating: gain goes high, data rate goes low.
-    _writeReg(REG_MODE2, (uint8_t)((LOADCELL_GAIN_CODE << 4) | DR_OPERATIONAL));
+    {REG_MODE2, (uint8_t)((LOADCELL_GAIN_CODE << 4) | DR_OPERATIONAL), "MODE2"},
 
     // INPMUX: AIN0(+)/AIN1(-) differential — the load cell pair.
-    _writeReg(REG_INPMUX, (uint8_t)((LOADCELL_MUXP << 4) | LOADCELL_MUXN));
+    {REG_INPMUX, (uint8_t)((LOADCELL_MUXP << 4) | LOADCELL_MUXN), "INPMUX"},
 
     // REFMUX: AVDD/AVSS, ratiometric with the bridge excitation.
-    _writeReg(REG_REFMUX, LOADCELL_REFMUX);
+    {REG_REFMUX, LOADCELL_REFMUX, "REFMUX"},
 
     // Excitation current sources off — the bridge supplies its own.
-    _writeReg(REG_IDACMUX, 0xFF);
-    _writeReg(REG_IDACMAG, 0x00);
+    {REG_IDACMUX, IDACMUX_NO_CONNECTION, "IDACMUX"},
+    {REG_IDACMAG, 0x00, "IDACMAG"},
+};
+
+static constexpr size_t kRegCount = sizeof(kRegs) / sizeof(kRegs[0]);
+
+void ADS1262::configure() {
+    for (size_t i = 0; i < kRegCount; i++) {
+        _writeReg(kRegs[i].reg, kRegs[i].value);
+    }
+}
+
+uint8_t ADS1262::verifyRegisters() {
+    // Stop conversions first. While ADC1 converts and its data go unread, DOUT/DRDY
+    // pulses high for 16 fCLK (~2.2 us) before each new conversion (datasheet 9.4.6).
+    // A register read whose last bit lands on that pulse reads bit 0 as 1. Measured
+    // on the bench with tools/spi_diag: 0.5-0.75% of reads at 4800 SPS, independent of
+    // SPI clock, enough to halt about 1 boot in 15 with nothing wrong. With conversions
+    // stopped: 0 errors in 270,000 reads. The wait covers a conversion already in
+    // progress when STOP1 arrives (two periods at the slowest rate used, 400 SPS).
+    _sendCmd(ADS_CMD_STOP1);
+    delay(5);
+
+    uint8_t mismatches = 0;
+    for (size_t i = 0; i < kRegCount; i++) {
+        const uint8_t got = _readReg(kRegs[i].reg);
+        if (got != kRegs[i].value) {
+            Serial.printf("[ADC] !! %s=0x%02X expect 0x%02X\n", kRegs[i].name, got, kRegs[i].value);
+            mismatches++;
+        }
+    }
+    if (mismatches == 0) {
+        Serial.printf("[ADC] register check OK (%u registers)\n", (unsigned)kRegCount);
+    }
+    return mismatches;
 }
 
 void ADS1262::startContinuous() { _sendCmd(ADS_CMD_START1); }
@@ -117,18 +163,47 @@ bool ADS1262::verifyId() {
     Serial.print("(got 0x"); Serial.print(id, HEX); Serial.print(") ");
     // Datasheet Table 9-35: DEV_ID[2:0] = 000 for ADS1262 (bits [7:5]).
     // REV_ID[4:0] can change between silicon revisions without notice.
-    return (id & 0xE0) == 0x00;
+    // 0x00 is refused as well: it is what a DIN or DOUT line stuck low reads. Bench B4
+    // (2026-11-21): with DIN pulled, every register read 0x00 and the DEV_ID test alone
+    // passed it. A real part with REV_ID 0 would also be refused; that fails safe, and
+    // the value is printed above. 0xFF (a line stuck high) already fails DEV_ID.
+    return id != 0x00 && (id & 0xE0) == 0x00;
 }
 
-void ADS1262::sfocal() {
-    // The ADS1262 must already be converting before SFOCAL1 is accepted.
-    // Sequence: START1 -> settle -> SFOCAL1 -> wait for completion -> START1.
+void ADS1262::systemOffsetCal() {
+    // SYOCAL1 (0x16), the ADC1 *system* offset calibration. Until 2026-11-24 this was
+    // named SFOCAL, but SFOCAL1 (self offset: PGA inputs shorted internally, INPMUX = FFh)
+    // is 0x19 (datasheet 9.4.9.2-3 and the command table). The firmware has always sent
+    // 0x16, and bench B1-B7 were validated with it. With the load cell connected, SYOCAL1
+    // averages 16 conversions of the live input (the bridge's own zero offset plus
+    // whatever load is on the cell) and writes that to OFCAL. That makes it a hardware
+    // tare: the boot zero lands near 0 instead of at the bridge offset (about -1.9M counts
+    // on the bench cell). bootTare() zeroes the remainder in software. OFCAL is subtracted
+    // before FSCAL, which stays at unity (datasheet eq. 22), so the N/count scale is unchanged.
+    //
+    // The ADS1262 must already be converting before SYOCAL1 is accepted.
     _sendCmd(ADS_CMD_START1);
     delay(50);
-    _sendCmd(ADS_CMD_SFOCAL1);
-    delay(500);   // SFOCAL1 stops the ADC when it completes
+    _sendCmd(ADS_CMD_SYOCAL1);
+    delay(500);   // 16 conversions at the operational rate take a few ms; generous
+
+    // Keep the result for recover(). A hardware reset clears OFCAL to 0, which would step
+    // the zero by the whole bridge offset plus preload (~1.3M counts, ~28 N on the bench)
+    // for the rest of the run. Read with conversions stopped (see verifyRegisters()).
+    _sendCmd(ADS_CMD_STOP1);
+    delay(5);
+    for (uint8_t i = 0; i < 3; i++) _ofcal[i] = _readReg((uint8_t)(REG_OFCAL0 + i));
+    _ofcalSaved = true;
+
     _sendCmd(ADS_CMD_START1);
     delay(100);
+}
+
+int32_t ADS1262::offsetCalCounts() const {
+    // 24-bit two's complement, aligned to the top 24 bits of the 32-bit output (Table 27).
+    const uint32_t u = ((uint32_t)_ofcal[2] << 16) | ((uint32_t)_ofcal[1] << 8) | _ofcal[0];
+    const int32_t  s = (u & 0x800000u) ? (int32_t)(u | 0xFF000000u) : (int32_t)u;
+    return s * 256;
 }
 
 void ADS1262::setDataRate(uint8_t drCode) {
@@ -204,6 +279,11 @@ void ADS1262::recover() {
     hardwareReset();
     delay(10);
     configure();
+    // The reset cleared OFCAL. Put the boot calibration back, or the zero would shift by the
+    // bridge offset plus preload and the sidecar tare would no longer match the data.
+    if (_ofcalSaved) {
+        for (uint8_t i = 0; i < 3; i++) _writeReg((uint8_t)(REG_OFCAL0 + i), _ofcal[i]);
+    }
     startContinuous();
     delay(30);
 

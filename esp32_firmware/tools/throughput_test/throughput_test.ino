@@ -58,6 +58,10 @@
 // pattern. It has been removed from the pass/fail logic below. See the matching note
 // on STATUS_ADC1 in esp32_firmware/config.h.
 //
+// !! 2026-10: that "reads 0" observation is VOID. INTERFACE was written 0x08, which
+// disables the status byte, so rx[1] was the data MSB, not STATUS (and the sticky
+// REF/PGA alarms below were data bits too). Now 0x04; re-measure before trusting it.
+//
 // Ringing-induced duplicates in ISR mode are now inferred instead from two things
 // that ARE valid regardless of read method: spuriousWakes (task woke but DRDY had
 // already gone back high — a directly-observed pin condition) and possibleDupValue
@@ -107,6 +111,11 @@ static const int START_PIN = 16;
 static const int RST_PIN   = 4;
 static const int DRDY_PIN  = 21;
 static const uint32_t ADS_SPI_HZ = 8000000;   // datasheet maximum
+
+// MOSFET gates (mirror of config.h MOSFET_GATE_PIN / MOSFET_GATE_PIN_2). This sketch
+// never fires; it drives both gates LOW so the ignition outputs never float.
+static const int GATE1_PIN = 12;
+static const int GATE2_PIN = 13;
 
 // SD card pins (HSPI)
 static const int SD_SCK  = 25;
@@ -278,6 +287,10 @@ static void adcTask(void*) {
 }
 
 void setup() {
+    // SAFETY: gates LOW before anything else (see GATE1_PIN).
+    pinMode(GATE1_PIN, OUTPUT); digitalWrite(GATE1_PIN, LOW);
+    pinMode(GATE2_PIN, OUTPUT); digitalWrite(GATE2_PIN, LOW);
+
     Serial.begin(115200);
     delay(2000);
     Serial.println("\n===== ADS1262 throughput test =====");
@@ -322,7 +335,9 @@ void setup() {
     SPI.begin(SCK_PIN, MISO_PIN, MOSI_PIN, -1);   // CS driven by hand
     SPI.beginTransaction(SPISettings(ADS_SPI_HZ, MSBFIRST, SPI_MODE1));
 
-    writeRegister(0x02, 0x08);                             // INTERFACE: STATUS byte on
+    writeRegister(0x02, 0x04);                             // INTERFACE: STATUS byte on, no checksum
+                                                           // (0x08 was TIMEOUT with STATUS OFF —
+                                                           //  datasheet Table 9-37)
     writeRegister(0x03, 0x00);                             // MODE0: no chop, no delay
     writeRegister(0x04, 0x00);                             // MODE1: sinc1 (NOT the FIR default)
     writeRegister(0x05, (GAIN_CODE << 4) | DR_CODE);       // MODE2: gain high, rate low

@@ -5,7 +5,7 @@
 // countdown or warning cancels it.
 //
 //   IDLE --press--> COUNTDOWN (25 s, red 2 Hz) --> WARNING (5 s, red solid + buzzer)
-//        --> FIRING (7 s full-rate capture, MOSFET pulse 2 s) --> POSTBURN (20 s) --> IDLE
+//        --> FIRING (12 s full-rate capture, MOSFET pulse 2 s) --> POSTBURN (20 s) --> IDLE
 //
 // Runs on its own task at STATE_TASK_PRIO, above the SD task. That priority ordering
 // is a safety property, not a tuning choice: it guarantees a multi-hundred-millisecond

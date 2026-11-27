@@ -2,11 +2,11 @@
 // ads1262.h — ADS1262 32-bit delta-sigma ADC driver for ESP32.
 //
 // Single channel: load cell differential pair on AIN0(+)/AIN1(-), PGA gain 32,
-// 38400 SPS (the part's maximum), sinc1 filter, ratiometric AVDD/AVSS reference.
+// 4800 SPS through the sinc4 filter, ratiometric AVDD/AVSS reference (all in config.h).
 //
-// INTERFACE = 0x08 (STATUS_ONLY). The CRC bit has no effect on this chip.
+// INTERFACE = 0x04 (STATUS byte on, checksum off; datasheet Table 9-37).
 // RDATA1 response: [STATUS][D3][D2][D1][D0] = 5 bytes, so the full frame including
-// the command byte is 6 bytes.
+// the command byte is 6 bytes. config.h static_asserts that INTERFACE matches this.
 //
 // TWO READ PATHS
 // --------------
@@ -14,10 +14,10 @@
 //                 closes. Used at boot for taring and register checks.
 // readStreaming() Assumes beginStream() has already opened and is HOLDING the SPI
 //                 transaction, and that DRDY is already low. Used by the core-0 ADC
-//                 task at 38400 SPS. Holding the transaction matters: arduino-esp32
+//                 task at full rate. Holding the transaction matters: arduino-esp32
 //                 routes transferBytes() to the no-lock variant while _inTransaction
-//                 is set, which removes a mutex take/give from every one of the
-//                 38400 samples per second.
+//                 is set, which removes a mutex take/give from every sample. (That was
+//                 essential at the old 38400 SPS; at 4800 SPS it is just headroom.)
 //
 // The two must never overlap — nothing else may touch the bus between beginStream()
 // and endStream().
@@ -57,8 +57,22 @@ public:
     // Verify REG_ID reports an ADS1262. Returns false on mismatch.
     bool verifyId();
 
-    // Self offset calibration (ADC1). Call once at boot after configure().
-    void sfocal();
+    // Read back every register configure() writes (MODE2 at the operational rate, so call
+    // it after any setDataRate() detour). Prints each mismatch, or one OK line, and returns
+    // the mismatch count. Any mismatch means the sample data cannot be trusted.
+    // Stops ADC1 conversions first and leaves them stopped: register reads taken while
+    // converting can read bit 0 as 1 (see ads1262.cpp). Call startContinuous() after.
+    // Not for use while streaming.
+    uint8_t verifyRegisters();
+
+    // ADC1 system offset calibration (SYOCAL1). Measures the live input, i.e. the bridge's
+    // own zero offset plus whatever load is on the cell, and stores it in OFCAL, so it acts
+    // as a hardware tare. Call once at boot after configure(). Keeps the OFCAL value so
+    // recover() can restore it. Leaves ADC1 converting.
+    void systemOffsetCal();
+
+    // OFCAL from the last systemOffsetCal(), in 32-bit output counts (1 OFCAL LSB = 256).
+    int32_t offsetCalCounts() const;
 
     // Write MODE2 = (gain << 4) | drCode. Pass a DR_* code from config.h.
     void setDataRate(uint8_t drCode);
@@ -76,8 +90,8 @@ public:
     // Read the 6-byte frame with the transaction already held and DRDY already low.
     void readStreaming(int32_t& raw, uint8_t& status);
 
-    // Recover a wedged ADC: hardware reset, re-apply registers, restart conversions.
-    // Safe to call from the streaming path — it closes and reopens the stream itself.
+    // Recover a wedged ADC: hardware reset, re-apply registers and the saved OFCAL, restart
+    // conversions. Safe to call from the streaming path — it closes and reopens the stream itself.
     void recover();
 
     // -- diagnostics --------------------------------------------------------
@@ -91,6 +105,8 @@ private:
     uint8_t     _cs, _start, _reset, _drdy;
     bool        _streaming;
     uint32_t    _resetCount;
+    uint8_t     _ofcal[3];     // OFCAL0..2 (LSB first) saved by systemOffsetCal()
+    bool        _ofcalSaved;
 
     void    _writeReg(uint8_t reg, uint8_t value);
     uint8_t _readReg(uint8_t reg);
