@@ -6,7 +6,7 @@
 
 - **Arm key.** J8 sits in series with the pyro supply (battery → 10 A fuse F2 → key → both igniters). Key OFF removes ignition energy in hardware, whatever the firmware does. The firmware reads the bus behind the key on GPIO34 and treats it as ON above 6.0 V (after 50 ms) and OFF below 4.0 V (after 20 ms).
 - **Gates default LOW.** `Ignition::begin()` is the first call in `setup()`. It writes LOW before `pinMode(OUTPUT)` on both gates (GPIO25 and GPIO26), then writes LOW again. External 10 kΩ pull-downs (R73, R77) hold the gates LOW through boot, reset, and any watchdog reset.
-- **Hardware pulse cutoff.** `Ignition::fire()` arms a one-shot `esp_timer` for `DEFAULT_FIRE_PULSE_MS` (2000 ms) **before** energising the gates. If the timer cannot be armed, it refuses to fire.
+- **Hardware pulse cutoff.** `Ignition::fire()` arms a one-shot `esp_timer` for `DEFAULT_FIRE_PULSE_MS` (2000 ms) **before** energising the gates. If the timer cannot be armed, it refuses to fire. If the timer could not even be created at boot, `setup()` halts with the red LED blinking, `fire()` refuses, and `FIRE` is refused before any countdown starts.
   - `Ignition::update()`, run on every 2 ms state tick, is a redundant millis()-based backup.
   - The ADC task priority is `static_assert`ed below the esp_timer task, so a busy ADC loop cannot starve the cutoff.
 - **No re-entrant fire.** A second `fire()` call during a pulse is ignored; the pulse cannot be extended.

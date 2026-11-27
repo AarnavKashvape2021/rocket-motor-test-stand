@@ -385,6 +385,13 @@ void setup() {
     delay(200);
     Serial.println("\n[ARROW] ===== ESP32 firmware start =====");
 
+    // ignition.begin() ran before Serial existed, so report its one failure mode here.
+    // Without the hardware cutoff timer a pulse would end only by the state task's
+    // millis() backup, so a stand that cannot time its pulse must not run at all.
+    if (!ignition.cutoffReady()) {
+        haltWithRedBlink("pyro cutoff timer could not be created: refusing to run");
+    }
+
     // No Bluetooth in this build. Releasing the BT controller's DRAM before any
     // allocation happens returns ~64 KB to the heap — real headroom for the 128 KB
     // frame ring on a chip that only has ~320 KB. Irreversible until reboot.

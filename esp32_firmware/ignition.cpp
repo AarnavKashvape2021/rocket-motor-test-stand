@@ -25,7 +25,9 @@ void Ignition::begin() {
             .name            = "pyro_cutoff",
             .skip_unhandled_events = false,
         };
-        esp_timer_create(&args, &_timer);
+        esp_timer_handle_t t = nullptr;
+        // On failure _timer stays nullptr, cutoffReady() is false, and fire() refuses.
+        if (esp_timer_create(&args, &t) == ESP_OK) _timer = t;
     }
 }
 
@@ -34,17 +36,22 @@ bool Ignition::fire(uint16_t pulseMs, uint8_t channelMask) {
     channelMask &= (PYRO_CH1 | PYRO_CH2);
     if (channelMask == 0) return false;
 
+    // No hardware cutoff, no fire. Until 2026-11 a missing timer was skipped and the gates
+    // went live anyway, leaving only update()'s millis() backup. That backup runs on the
+    // state task, which shares core 1 with SD writes, so a card stall could have stretched
+    // a live pulse.
+    if (_timer == nullptr) return false;
+
     _isFiring  = true;
     _fireEndMs = millis() + (uint32_t)pulseMs;
 
     // Arm the cutoff BEFORE energising the gates. If the timer start were to fail,
     // the gates must not already be live with nothing scheduled to lower them.
-    if (_timer != nullptr) {
-        esp_timer_stop(_timer);  // no-op if not running; guarantees a clean re-arm
-        if (esp_timer_start_once(_timer, (uint64_t)pulseMs * 1000ULL) != ESP_OK) {
-            _isFiring = false;
-            return false;  // refuse to fire without a hardware cutoff armed
-        }
+    esp_timer_stop(_timer);  // no-op if not running; guarantees a clean re-arm
+    if (esp_timer_start_once(_timer, (uint64_t)pulseMs * 1000ULL) != ESP_OK) {
+        _isFiring  = false;
+        _fireEndMs = 0;
+        return false;  // refuse to fire without a hardware cutoff armed
     }
 
     if (channelMask & PYRO_CH1) digitalWrite(MOSFET_GATE_PIN,   HIGH);

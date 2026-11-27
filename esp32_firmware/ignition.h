@@ -33,8 +33,13 @@ public:
     // creates the cutoff timer. Safety-critical.
     void begin();
 
+    // True once begin() has created the hardware cutoff timer. Without it fire() refuses,
+    // and setup() halts the stand.
+    bool cutoffReady() const { return _timer != nullptr; }
+
     // Drive the gates in channelMask (PYRO_CH1 | PYRO_CH2) HIGH for pulseMs, then cut
-    // off automatically. No-op if already firing or if channelMask selects nothing.
+    // off automatically. Refuses (returns false, gates untouched) if already firing, if
+    // channelMask selects nothing, or if the cutoff timer is missing or cannot be armed.
     // Returns true if the gates went live.
     bool fire(uint16_t pulseMs, uint8_t channelMask);
 

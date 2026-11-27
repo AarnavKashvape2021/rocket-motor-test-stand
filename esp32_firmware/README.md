@@ -243,7 +243,8 @@ the fire pulse or an abort.
   `millis()` check in `loop()`. Here the authoritative cutoff is a one-shot `esp_timer`
   whose callback preempts everything, because on this chip `loop()`'s core is shared
   with SD writes that can block for a quarter second — which would have silently
-  extended a live ignition pulse. `ignition.update()` still polls as a backup.
+  extended a live ignition pulse. `ignition.update()` still polls as a backup, but it is
+  never the only cutoff: with no timer, `fire()` refuses and boot halts.
 - **`ADC_TASK_PRIO` must stay below 22.** The `esp_timer` service task is priority 22 and
   is pinned to core 0 by this core's sdkconfig — the same core as the ADC task, which
   busy-polls and never blocks. At priority 24 it starved `esp_timer` outright and the

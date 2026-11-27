@@ -139,6 +139,13 @@ void StateMachine::printSenseStatus() const {
 
 // ── Transitions ──────────────────────────────────────────────────────────────
 void StateMachine::_tryStartCountdown(uint32_t now) {
+    // setup() halts when the timer is missing, so this cannot normally be reached. It is
+    // checked here as well so a countdown can never start that would be refused at T-0.
+    if (!_ignition.cutoffReady()) {
+        Serial.println("[ARROW] FIRE refused: the pulse cutoff timer was not created at boot. "
+                       "Reboot the stand.");
+        return;
+    }
     if (!_sense.keyOn()) {
         Serial.printf("[ARROW] FIRE refused: arm key is OFF (pyro bus %.2f V)\n",
                       _sense.busMv() / 1000.0f);
