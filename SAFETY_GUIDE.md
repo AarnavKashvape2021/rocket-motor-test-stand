@@ -15,7 +15,7 @@
 - **FIRE is gated.** The serial `FIRE` command is accepted only in IDLE, with the key ON, the bus at 9.0 V or more, and continuity on at least one igniter. Only the channels with continuity at that moment are fired. Input typed during boot is discarded.
 - **Abort.** During COUNTDOWN and WARNING, any serial input (a bare Enter is enough), the key going OFF, or a latched igniter losing continuity aborts to IDLE with the gates forced LOW. During FIRING, any input or key OFF cuts the pulse at once. The capture continues.
 - **USB loss does not abort.** Unplugging the cable is not detected. The key is the abort that always works.
-- **Continuity sensing** (GPIO36/39) only works with the key ON, and it cannot tell an intact igniter from a dead short. A short from an igniter lead to ground bypasses the MOSFET, so it fires the igniter **the moment the key goes in**. No firmware can prevent that.
+- **Continuity sensing** (GPIO36/39) only works with the key ON, and it cannot tell an intact igniter from a dead short. A short from an igniter lead to ground, or a MOSFET that has failed short, bypasses the gate, so it fires the igniter **the moment the key goes in**. No firmware can prevent that. The [test plug check](#test-plug-pre-arm-short-check) finds it before the key goes in.
 
 ## Hardware requirements
 
@@ -25,6 +25,27 @@
 4. **Both igniters share one 10 A fast fuse (F2).** Two low-resistance igniters fired together from a full 3S pack can draw more than 10 A. Check the igniters' resistance against the fuse before firing both channels.
 5. The PCB keeps the pyro return (NT5) on its own path to the battery's GND pad, away from the ADC/bridge ground. Keep external wiring the same way.
 6. Keep the igniters disconnected and the key OFF during all bench work and flashing.
+
+## Test plug (pre-arm short check)
+
+**Why.** The igniters are switched on their low side, so the arm key is the only thing between the battery and an igniter. If an igniter's low side (J9.2 / J10.2) touches ground, or its MOSFET has failed short, the igniter fires the instant the real key goes in. The test plug energises the bus through a resistor that limits the current to a level that cannot fire an igniter. A fault then shows up as a collapsed bus instead of an ignition.
+
+**Build it.**
+- Use a plug that fits your arm-key connector on J8, with a **2.2 kΩ, ≥ 0.25 W resistor** across its contacts instead of a short.
+- Worst-case current through an igniter is 12.6 V / 2.2 kΩ = **5.7 mA**. Check your igniter's datasheet: its no-fire current must be at least 10× that (≥ 60 mA). If it is not, use a larger resistor. The healthy bus then reads lower than the table below, but a short still reads near 0 V.
+- Label it clearly (for example a red tag reading "TEST — NOT A KEY"). With it fitted the firmware sees the key as ON and will even accept `FIRE`, but the pulse delivers only milliamps and nothing lights.
+- Never wire the resistor permanently across the key. The key would then always read ON, and key-OFF aborts would stop working.
+
+**Readings** (`STATUS`, about 1 s after inserting the plug, battery near 12.6 V):
+
+| `STATUS` shows | Meaning | Action |
+|---|---|---|
+| `key=ON`, bus at least 90% of `battery` (typically 94–98%), `GOOD` on each fitted igniter | healthy | remove the test plug, continue |
+| `key=OFF`, bus near 0 V, battery normal | **short to ground on the bus or an igniter's low side, or a shorted MOSFET** | **do not insert the key.** Remove the plug, disconnect the igniters, find the fault |
+| `key=ON` but bus below 90% of `battery` | something on the pyro side leaks to ground | find it before arming |
+| `key=ON`, an igniter you fitted reads `OPEN` | bad igniter or connection | fix it; `FIRE` would skip that channel |
+
+With no igniters fitted the bus reads about 98% of battery, with one about 96%, and with two about 94%. The ESP32 ADC is accurate to roughly ±3%, so treat these as approximate.
 
 ## Operational checklist
 
@@ -41,8 +62,13 @@
    - ring allocated
 2. Confirm the stand is IDLE (green solid, blue heartbeat) and the heartbeat shows `key=OFF`.
 3. Clear the area. Only the operator remains, at a safe distance with a clear line of sight.
-4. Connect the igniter(s) with the key OFF. Insert the key last and retreat.
-5. `STATUS` must show `key=ON`, a bus of at least 9 V, and `GOOD` on every igniter you mean to fire.
+4. Connect the igniter(s) with the key OFF.
+5. **Test plug check** (see [Test plug](#test-plug-pre-arm-short-check)): insert the test plug, wait about 1 s, and type `STATUS`.
+   - Pass: `key=ON`, bus at least 90% of battery, `GOOD` on every igniter you mean to fire.
+   - Bus near 0 V: **stop. Do not insert the key.** There is a short.
+   - Remove the test plug.
+6. Insert the real key last and retreat.
+7. `STATUS` must show `key=ON`, a bus of at least 9 V, and `GOOD` on every igniter you mean to fire.
 
 **During the countdown**
 - To abort, press Enter (any input works) or turn the key OFF. The last 5 s are red solid plus buzzer.
