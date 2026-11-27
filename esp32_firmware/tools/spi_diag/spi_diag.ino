@@ -42,20 +42,20 @@
 #include "soc/gpio_reg.h"
 #include "soc/soc.h"
 
-// -- Pins (mirror of config.h) ---------------------------------------------
-constexpr int8_t  PIN_SCK    = 5;
+// -- Pins (mirror of config.h, PCB rev A) ----------------------------------
+constexpr int8_t  PIN_SCK    = 18;
 constexpr int8_t  PIN_MISO   = 19;
-constexpr int8_t  PIN_MOSI   = 18;
-constexpr uint8_t PIN_CS     = 17;
-constexpr uint8_t PIN_START  = 16;
-constexpr uint8_t PIN_RESET  = 4;
-constexpr uint8_t PIN_DRDY   = 21;   // active LOW
-constexpr uint8_t PIN_GATE1  = 12;   // MOSFET gate ch1 — held LOW
-constexpr uint8_t PIN_GATE2  = 13;   // MOSFET gate ch2 — held LOW
-constexpr uint8_t PIN_BUZZER = 14;
+constexpr int8_t  PIN_MOSI   = 23;
+constexpr uint8_t PIN_CS     = 5;
+constexpr uint8_t PIN_START  = 22;
+constexpr uint8_t PIN_RESET  = 21;
+constexpr uint8_t PIN_DRDY   = 4;    // active LOW
+constexpr uint8_t PIN_GATE1  = 25;   // MOSFET gate ch1 (J9) — held LOW
+constexpr uint8_t PIN_GATE2  = 26;   // MOSFET gate ch2 (J10) — held LOW
+constexpr uint8_t PIN_BUZZER = 12;
 constexpr uint8_t PIN_LED_R  = 32;
-constexpr uint8_t PIN_LED_G  = 22;
-constexpr uint8_t PIN_LED_B  = 23;
+constexpr uint8_t PIN_LED_G  = 33;
+constexpr uint8_t PIN_LED_B  = 2;
 
 // -- ADS1262 registers / commands (mirror of config.h) ---------------------
 constexpr uint8_t REG_ID        = 0x00;
@@ -96,8 +96,8 @@ static const RegSetting kRegs[] = {
     {REG_MODE0,     0x00,                        "MODE0"},
     {REG_MODE1,     SINC4,                       "MODE1"},
     {REG_MODE2,     (uint8_t)((GAIN_32 << 4) | DR_4800), "MODE2"},
-    {REG_INPMUX,    0x01,                        "INPMUX"},
-    {REG_REFMUX,    0x24,                        "REFMUX"},
+    {REG_INPMUX,    0x23,                        "INPMUX"},
+    {REG_REFMUX,    0x09,                        "REFMUX"},
     {REG_IDACMUX,   0xBB,                        "IDACMUX"},
     {REG_IDACMAG,   0x00,                        "IDACMAG"},
 };

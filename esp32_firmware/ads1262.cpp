@@ -27,9 +27,9 @@ void ADS1262::begin() {
     pinMode(_reset, OUTPUT); digitalWrite(_reset, HIGH);
     pinMode(_drdy,  INPUT);
 
-    // Explicit pin mapping — these are not the VSPI defaults, they are routed
-    // through the GPIO matrix. ss = -1 because CS is driven by hand so it can stay
-    // low across a whole multi-byte frame.
+    // Explicit pin mapping from config.h (PCB rev A uses VSPI's default pins, but naming
+    // them keeps config.h the only source). ss = -1 because CS is driven by hand so it
+    // can stay low across a whole multi-byte frame.
     _spi.begin(ADS_SPI_SCK_PIN, ADS_SPI_MISO_PIN, ADS_SPI_MOSI_PIN, -1);
 
     delay(100);
@@ -111,10 +111,11 @@ static const RegSetting kRegs[] = {
     // bypassed, so it is worth restating: gain goes high, data rate goes low.
     {REG_MODE2, (uint8_t)((LOADCELL_GAIN_CODE << 4) | DR_OPERATIONAL), "MODE2"},
 
-    // INPMUX: AIN0(+)/AIN1(-) differential — the load cell pair.
+    // INPMUX: AIN2(+)/AIN3(-) differential — the load cell pair (J2) on PCB rev A.
     {REG_INPMUX, (uint8_t)((LOADCELL_MUXP << 4) | LOADCELL_MUXN), "INPMUX"},
 
-    // REFMUX: AVDD/AVSS, ratiometric with the bridge excitation.
+    // REFMUX: external reference on AIN0/AIN1 = the +5VA bridge excitation rail and GND,
+    // so the reading is ratiometric with the excitation.
     {REG_REFMUX, LOADCELL_REFMUX, "REFMUX"},
 
     // Excitation current sources off — the bridge supplies its own.

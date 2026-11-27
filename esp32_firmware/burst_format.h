@@ -45,10 +45,11 @@ static constexpr uint16_t BURST_FLAG_PGA_CLIP = 0x0001;
 static constexpr uint16_t BURST_FLAG_GAP_BEFORE = 0x0002;
 // Set when at least one DRDY timeout occurred while filling this frame.
 static constexpr uint16_t BURST_FLAG_DRDY_MISS = 0x0004;
-// Set when the ADS1262 raised its reference alarm (VREF below ~0.4 V). With the
-// AVDD/AVSS reference (LOADCELL_REFMUX 0x24) a working stand never sets it: it means
-// the status byte is misaligned (framing) or the ADC's analog supply collapsed. It
-// cannot detect excitation sag or a broken excitation wire. The frame is invalid.
+// Set when the ADS1262 raised its reference alarm (VREF below ~0.4 V). The reference is
+// the 5 V analog rail either way (PCB rev A: +5VA/GND on AIN0/AIN1, REFMUX 0x09; the old
+// harness: AVDD/AVSS, 0x24), so a working stand never sets it: it means the status byte
+// is misaligned (framing), the analog supply collapsed, or (rev A) the REF_P/REF_N traces
+// are open. It cannot detect excitation sag at the cell. The frame is invalid.
 static constexpr uint16_t BURST_FLAG_REF_ALM = 0x0008;
 
 struct __attribute__((packed)) BurstFrame {

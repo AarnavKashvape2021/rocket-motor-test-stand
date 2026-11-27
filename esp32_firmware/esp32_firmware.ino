@@ -2,14 +2,20 @@
 // Target: ESP32-WROOM-32, Arduino-ESP32 core 3.x
 // FQBN:   esp32:esp32:esp32doit-devkit-v1
 //
-// Standalone button-triggered ignition sequence (no wireless):
-//   Press BUTTON_PIN (GPIO15) -> 30 s countdown (red LED 2 Hz blink)
-//   Last 5 s                  -> red LED solid + continuous buzzer
-//   At t=0                    -> both MOSFET gates fire for DEFAULT_FIRE_PULSE_MS (2 s)
-//   Press again during countdown or warning -> cancel, return to idle
+// Hardware: TEST STAND DAQ (ESP32) PCB rev A. Every pin is in config.h.
 //
-// SENSING: one load cell on the ADS1262 differential pair AIN0(+)/AIN1(-), PGA gain 32,
-// 4800 SPS through the sinc4 filter. The Teensy build's strain gauges and thermal sensors are gone.
+// Standalone ignition sequence, commanded over USB serial (the PCB has no button):
+//   FIRE (arm key ON, bus >= 9 V, continuity) -> 30 s countdown (red LED 2 Hz blink)
+//   Last 5 s  -> red LED solid + continuous buzzer
+//   At t=0    -> the gates that had continuity fire for DEFAULT_FIRE_PULSE_MS (2 s)
+//   Any serial input, or the arm key going OFF, aborts the countdown or cuts the pulse
+//   (see state_machine.h).
+//
+// SENSING: one load cell on the ADS1262 differential pair AIN2(+)/AIN3(-), PGA gain 32,
+// 4800 SPS through the sinc4 filter, ratiometric to the external +5VA reference on
+// AIN0/AIN1. The PCB also wires a strain bridge, a pressure transducer and an NTC
+// (config.h); they are not sampled yet. The ESP32's own ADC reads the arm key / pyro bus,
+// the battery and igniter continuity (pyro_sense.h).
 //
 // ==============================================================================
 // WHY THIS IS THREE TASKS ACROSS TWO CORES
@@ -23,9 +29,10 @@
 //                               4096 B frames. Owns core 0 outright — nothing else runs
 //                               there, so a sample is never late because of other work.
 //
-//   Core 1  stateTask  prio 5   Button, state machine, ignition timing, LEDs. 2 ms tick.
-//                               Deliberately ABOVE the SD task: a card stall must never
-//                               delay the fire pulse or a cancel press.
+//   Core 1  stateTask  prio 5   Serial commands, arm/continuity sense, state machine,
+//                               ignition timing, LEDs. 2 ms tick. Deliberately ABOVE the
+//                               SD task: a card stall must never delay the fire pulse or
+//                               an abort.
 //
 //   Core 1  sdTask     prio 3   Drains the frame ring to the card. Allowed to block.
 //
@@ -54,6 +61,7 @@
 #include "watchdog.h"
 #include "state_machine.h"
 #include "calibration.h"
+#include "pyro_sense.h"
 
 // Wall-clock span of one full frame. Used to decide whether a frame overlaps the
 // burst window; see shared_state.h for why routing is by timestamp, not by state.
@@ -67,6 +75,7 @@ static FrameRing     ring;          // buffer is heap-allocated in setup() — s
 static SDLogger      logger;
 static Ignition      ignition;
 static LEDs          leds;
+static PyroSense     sense;
 static StateMachine* sm  = nullptr;
 static Calibration   cal = {0, DEFAULT_N_PER_COUNT};
 
@@ -251,9 +260,18 @@ static void sdTask(void*) {
     // esp_timer cutoff, neither of which depends on this task making progress.
     uint8_t  prevState  = g_state.load(std::memory_order_acquire);
     uint32_t lastFlushMs = millis();
+    uint32_t lastPulseCutUs = 0;
 
     for (;;) {
         const uint8_t st = g_state.load(std::memory_order_acquire);
+
+        // An abort that cut the ignition pulse is not a state change (FIRING continues so
+        // the capture completes), so it is logged from its own timestamp.
+        const uint32_t cutUs = g_pulseCutUs.load(std::memory_order_acquire);
+        if (cutUs != 0 && cutUs != lastPulseCutUs) {
+            logger.logEvent("PULSE_CUT", cutUs);
+            lastPulseCutUs = cutUs;
+        }
 
         if (st != prevState) {
             switch (st) {
@@ -347,7 +365,8 @@ static void stateTask(void*) {
 
 // ── Fatal init failure ────────────────────────────────────────────────────
 // Gates are already LOW from ignition.begin(); blink red forever and never start the
-// state machine, so the button can never arm a stand whose ADC is not talking.
+// state machine, so no FIRE command can arm a stand whose ADC is not talking.
+// (The red LED runs from the battery's 5 V buck: on USB power alone it stays dark.)
 static void haltWithRedBlink(const char* why) {
     Serial.printf("[ARROW] HALT: %s\n", why);
     ignition.forceSafe();
@@ -385,8 +404,19 @@ void setup() {
     // "still working" indicator — the tare alone can take several seconds.
     digitalWrite(LED_BLUE_PIN, HIGH);
 
-    pinMode(BUTTON_PIN, INPUT_PULLUP);
-    Serial.printf("[ARROW] button on GPIO%u (INPUT_PULLUP, active LOW)\n", BUTTON_PIN);
+    // Arm key, pyro bus, battery and continuity sense (ESP32 ADC1, no SPI involved).
+    sense.begin();
+    Serial.printf("[ARROW] sense: bus=%.2f V battery=%.2f V\n",
+                  sense.busMv() / 1000.0f, sense.batteryMv() / 1000.0f);
+    if (sense.batteryMv() < KEY_OFF_MV) {
+        Serial.println("[ARROW] !! main battery (J1) reads absent. The ADS1262's analog "
+                       "supply, the LEDs and the buzzer all run from it: expect the ADC "
+                       "check below to fail on USB power alone.");
+    }
+    if (sense.busMv() >= KEY_ON_MV) {
+        Serial.println("[ARROW] !! the arm key is ON at boot. The gates are held LOW, but "
+                       "insert the key only when the stand is ready to fire.");
+    }
 
     // Both of these write NVS, i.e. internal flash. They must happen here, before the
     // ADC task exists — a flash write halts the other core for milliseconds at a time.
@@ -412,7 +442,8 @@ void setup() {
     Serial.print("[ADC] verifyId... ");
     if (!adc.verifyId()) {
         Serial.println("FAIL");
-        haltWithRedBlink("ADS1262 not responding — check SPI wiring");
+        haltWithRedBlink("ADS1262 not responding — is the main battery connected (it "
+                         "powers the ADC's analog side)? Otherwise check U3 and its SPI lines");
     }
     Serial.println("OK");
 
@@ -436,8 +467,8 @@ void setup() {
     // (after bootTare() restored the operational rate), or the stand refuses to run.
     // Static fire 2 fired with INTERFACE wrong — every sample shifted a byte — and only a
     // printed warning; a motor is too expensive to spend on garbage data. Halting here is
-    // fail-safe: the gates are LOW, the state machine does not exist yet, so the button
-    // can never start a countdown, and the watchdog is not armed, so the halt persists.
+    // fail-safe: the gates are LOW, the state machine does not exist yet, so no FIRE
+    // command can start a countdown, and the watchdog is not armed, so the halt persists.
     // verifyRegisters() stops conversions to read reliably, so a halt leaves the ADC
     // stopped; on success, restart and let sinc4 settle before the ADC task's first
     // DRDY wait (2 ms timeout), as bootTare() does after its rate change.
@@ -447,7 +478,7 @@ void setup() {
     adc.startContinuous();
     delay(50);
 
-    sm = new StateMachine(ignition, leds);
+    sm = new StateMachine(ignition, leds, sense);
 
     initWatchdog();
     Serial.printf("[WDT] task watchdog armed at %u s\n", (unsigned)WATCHDOG_TIMEOUT_S);
@@ -471,8 +502,9 @@ void setup() {
                       (unsigned long)BURST_RING_FRAMES, (unsigned long)ring.capacity());
     }
     Serial.printf("[ARROW] free heap: %lu B\n", (unsigned long)ESP.getFreeHeap());
-    Serial.printf("[ARROW] press the button on GPIO%u to start the ignition countdown\n",
-                  BUTTON_PIN);
+    Serial.println("[ARROW] type FIRE (line ending: Newline) to start the 30 s countdown. "
+                   "Needs the arm key ON and igniter continuity. Any input aborts. "
+                   "HELP lists the commands.");
 }
 
 void loop() {
@@ -500,7 +532,7 @@ void loop() {
 
         Serial.printf("[ARROW] state=%u sps=%lu drdyMiss=%lu pgaClip=%lu refAlm=%lu "
                       "ring=%lu/%lu drop=%lu sd=%lukB/s maxWr=%luus adcRst=%lu "
-                      "raw=%ld heap=%lu\n",
+                      "raw=%ld heap=%lu key=%s bus=%.2fV bat=%.2fV J9=%s J10=%s\n",
                       (unsigned)g_state.load(std::memory_order_relaxed),
                       (unsigned long)sps,
                       (unsigned long)timeouts,
@@ -512,7 +544,17 @@ void loop() {
                       (unsigned long)maxWrite,
                       (unsigned long)resets,
                       (long)g_latestRaw.load(std::memory_order_relaxed),
-                      (unsigned long)ESP.getFreeHeap());
+                      (unsigned long)ESP.getFreeHeap(),
+                      sense.keyOn() ? "ON" : "OFF",
+                      sense.busMv() / 1000.0f,
+                      sense.batteryMv() / 1000.0f,
+                      PyroSense::contName(sense.continuity(0)),
+                      PyroSense::contName(sense.continuity(1)));
+        if (sense.keyOn() && sense.busMv() < PYRO_LOW_WARN_MV) {
+            Serial.printf("[ARROW] !! pyro bus low: %.2f V (warn below %.1f V, FIRE refused "
+                          "below %.1f V)\n", sense.busMv() / 1000.0f,
+                          PYRO_LOW_WARN_MV / 1000.0f, PYRO_MIN_MV / 1000.0f);
+        }
     }
 
     delay(50);

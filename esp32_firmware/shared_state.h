@@ -25,6 +25,11 @@ extern std::atomic<uint32_t> g_fireStartUs;
 extern std::atomic<uint32_t> g_fireEndUs;
 extern std::atomic<bool>     g_burstPending;
 
+// Also written by the state task at T-0, before g_burstPending; read by the SD task for
+// the CSV events and the BURST sidecar.
+extern std::atomic<uint8_t>  g_fireChannels;  // PYRO_CH1 | PYRO_CH2 bits actually fired
+extern std::atomic<uint32_t> g_pulseCutUs;    // micros() when an abort cut the pulse, 0 = full length
+
 // Written by: SD task.  Read by: loop() for the heartbeat.
 extern std::atomic<int32_t> g_latestRaw;
 

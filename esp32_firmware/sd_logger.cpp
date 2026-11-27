@@ -1,6 +1,7 @@
 // sd_logger.cpp — SD card logging implementation.
 
 #include "sd_logger.h"
+#include "shared_state.h"
 #include <SPI.h>
 #include <SD.h>
 
@@ -170,7 +171,7 @@ void SDLogger::_writeSidecar() {
     if (!j) { _writeErrors++; return; }
 
     // Everything the decoder needs to turn raw counts into a timestamped thrust curve.
-    char buf[512];
+    char buf[768];
     const int n = snprintf(
         buf, sizeof(buf),
         "{\n"
@@ -178,6 +179,8 @@ void SDLogger::_writeSidecar() {
         "  \"sample_rate_sps\": %lu,\n"
         "  \"pga_gain\": %u,\n"
         "  \"ads_interface\": %u,\n"   // marks captures made after the framing fix
+        "  \"ads_inpmux\": %u,\n"      // 35 = 0x23 AIN2/AIN3 (PCB rev A); 1 = AIN0/AIN1 (harness)
+        "  \"ads_refmux\": %u,\n"      // 9 = 0x09 AIN0/AIN1 external (PCB rev A); 36 = 0x24 AVDD/AVSS
         "  \"vref_v\": %.4f,\n"
         "  \"samples_per_frame\": %u,\n"
         "  \"frame_bytes\": %u,\n"
@@ -188,12 +191,16 @@ void SDLogger::_writeSidecar() {
         "  \"first_frame_t_us\": %lu,\n"
         "  \"fire_start_t_us\": %lu,\n"   // gate-on, same micros() clock as the frames
         "  \"gate_pulse_ms\": %u,\n"
+        "  \"fire_channels\": %u,\n"   // bit 0 = J9, bit 1 = J10
+        "  \"pulse_cut_t_us\": %lu,\n" // 0 = the pulse ran its full length
         "  \"write_errors\": %lu\n"
         "}\n",
         (unsigned long)_sessionId,
         (unsigned long)ADS_DATA_RATE_SPS,
         (unsigned)ADS_PGA_GAIN,
         (unsigned)INTERFACE_STATUS_ONLY,
+        (unsigned)((LOADCELL_MUXP << 4) | LOADCELL_MUXN),
+        (unsigned)LOADCELL_REFMUX,
         ADS_VREF_V,
         (unsigned)SAMPLES_PER_FRAME,
         (unsigned)BURST_FRAME_BYTES,
@@ -204,6 +211,8 @@ void SDLogger::_writeSidecar() {
         (unsigned long)_burstFirstUs,
         (unsigned long)_burstFireUs,
         (unsigned)DEFAULT_FIRE_PULSE_MS,
+        (unsigned)g_fireChannels.load(std::memory_order_relaxed),
+        (unsigned long)g_pulseCutUs.load(std::memory_order_acquire),
         (unsigned long)_writeErrors);
 
     if (n > 0) j.write((const uint8_t*)buf, (size_t)n);

@@ -1,10 +1,13 @@
 #pragma once
 // ignition.h — MOSFET gate control for the two pyro channels.
 //
+// PCB rev A: gates on GPIO25 (J9) and GPIO26 (J10), low-side CSD16327Q3 NexFETs on the
+// pyro bus behind the arm key. Continuity sensing lives in PyroSense, not here.
+//
 // SAFETY INVARIANTS (must never be violated):
 //   - Both gates are driven OUTPUT LOW in begin(), which runs as the very first
-//     statement of setup(). The external 10k pull-downs hold them LOW during boot
-//     and reset, before any firmware runs at all.
+//     statement of setup(). The external 10k pull-downs (R73/R77) hold them LOW during
+//     boot and reset, before any firmware runs at all.
 //   - forceSafe() pulls both gates LOW immediately, regardless of firing state, and
 //     is safe to call from any context including a timer callback.
 //   - fire() is a no-op if already firing (no re-entrant/extended pulse).
@@ -30,12 +33,10 @@ public:
     // creates the cutoff timer. Safety-critical.
     void begin();
 
-    // No continuity sense circuit is fitted on this build — always CONT_GOOD.
-    uint8_t checkContinuity() const { return CONT_GOOD; }
-
-    // Drive both gates HIGH for pulseMs, then cut off automatically.
-    // No-op if already firing.
-    void fire(uint16_t pulseMs);
+    // Drive the gates in channelMask (PYRO_CH1 | PYRO_CH2) HIGH for pulseMs, then cut
+    // off automatically. No-op if already firing or if channelMask selects nothing.
+    // Returns true if the gates went live.
+    bool fire(uint16_t pulseMs, uint8_t channelMask);
 
     // Redundant backup for the esp_timer cutoff. Call from the state task tick.
     void update();

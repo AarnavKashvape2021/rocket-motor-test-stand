@@ -86,12 +86,13 @@
 // Input selection. The load cell pair is the real signal path and the one worth
 // qualifying. The internal temperature sensor needs no external wiring, which makes
 // it a convenient smoke test — but see the gain note below.
-#define INPMUX_LOADCELL 0x01   // AIN0(+) / AIN1(-)
+#define INPMUX_LOADCELL 0x23   // AIN2(+) / AIN3(-): load cell J2 on PCB rev A
 #define INPMUX_TEMPSENS 0xBB   // internal temperature sensor
 
 #define INPMUX_SEL  INPMUX_LOADCELL
-#define REFMUX_SEL  0x24       // AVDD/AVSS ratiometric. Use 0x00 (internal 2.5 V ref)
-                               // if you switch INPMUX_SEL to the temperature sensor.
+#define REFMUX_SEL  0x09       // external ref AIN0/AIN1 = +5VA/GND, ratiometric. Use 0x00
+                               // (internal 2.5 V ref) if you switch INPMUX_SEL to the
+                               // temperature sensor.
 #define GAIN_CODE   0x05       // 0x05 = gain 32, 0x00 = gain 1
 #define DR_CODE     0x0F       // 38400 SPS — ADS1262 maximum
 #define EXPECTED_SPS 38400.0f
@@ -102,26 +103,26 @@
 // byte-identical to a real one and destroys the only visual evidence of a ringing DRDY
 // line. At gain 1 the LSB noise makes genuine samples differ.
 
-// ADS1262 pins (VSPI)
-static const int SCK_PIN   = 5;
+// ADS1262 pins (VSPI) — mirror of config.h, PCB rev A
+static const int SCK_PIN   = 18;
 static const int MISO_PIN  = 19;
-static const int MOSI_PIN  = 18;
-static const int CS_PIN    = 17;
-static const int START_PIN = 16;
-static const int RST_PIN   = 4;
-static const int DRDY_PIN  = 21;
+static const int MOSI_PIN  = 23;
+static const int CS_PIN    = 5;
+static const int START_PIN = 22;
+static const int RST_PIN   = 21;
+static const int DRDY_PIN  = 4;
 static const uint32_t ADS_SPI_HZ = 8000000;   // datasheet maximum
 
 // MOSFET gates (mirror of config.h MOSFET_GATE_PIN / MOSFET_GATE_PIN_2). This sketch
 // never fires; it drives both gates LOW so the ignition outputs never float.
-static const int GATE1_PIN = 12;
-static const int GATE2_PIN = 13;
+static const int GATE1_PIN = 25;
+static const int GATE2_PIN = 26;
 
-// SD card pins (HSPI)
-static const int SD_SCK  = 25;
-static const int SD_MISO = 33;
-static const int SD_MOSI = 26;
-static const int SD_CS   = 27;
+// SD card pins (HSPI) — mirror of config.h, PCB rev A
+static const int SD_SCK  = 14;
+static const int SD_MISO = 27;
+static const int SD_MOSI = 13;
+static const int SD_CS   = 15;
 static const uint32_t SD_SPI_HZ = 8000000;
 SPIClass spiSD(HSPI);
 
@@ -473,7 +474,7 @@ void loop() {
     }
     if (statusOr & 0x10) {
         Serial.println("WARN: REF_ALM fired at some point — reference dropped below ~0.4V.");
-        Serial.println("      Check the excitation/AVDD supply and REFMUX wiring.");
+        Serial.println("      Check the +5VA rail and the REF_P/REF_N (AIN0/AIN1) traces.");
     }
     if (statusOr & 0x20) {
         Serial.println("WARN: EXTCLK fired at some point — ADC believed it was on an external");

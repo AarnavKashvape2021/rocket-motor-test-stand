@@ -223,6 +223,27 @@ def test_reports_gate_times_from_sidecar(tmp_path, capsys):
     assert 'off at t=2.0832 s' in err
 
 
+def test_reports_cut_pulse_and_fired_channels(tmp_path, capsys):
+    # PCB rev A sidecar: an abort cut the 2000 ms pulse 500 ms in; only J9 was fired.
+    bin_path = _fixed_capture(tmp_path, {'fire_start_t_us': 1_083_200, 'gate_pulse_ms': 2000,
+                                         'pulse_cut_t_us': 1_583_200, 'fire_channels': 1})
+    assert db.decode(bin_path, tmp_path / 'o.csv', raw_only=True) == 0
+    err = capsys.readouterr().err
+    assert 'gate on at t=0.0832 s, off at t=0.5832 s' in err
+    assert 'pulse CUT' in err
+    assert 'fired J9' in err and 'J10' not in err
+
+
+def test_full_pulse_when_cut_time_is_zero(tmp_path, capsys):
+    bin_path = _fixed_capture(tmp_path, {'fire_start_t_us': 1_083_200, 'gate_pulse_ms': 2000,
+                                         'pulse_cut_t_us': 0, 'fire_channels': 3})
+    assert db.decode(bin_path, tmp_path / 'o.csv', raw_only=True) == 0
+    err = capsys.readouterr().err
+    assert 'off at t=2.0832 s (2000 ms pulse)' in err
+    assert 'pulse CUT' not in err
+    assert 'fired J9 + J10' in err
+
+
 def test_t0_at_fire_shifts_time_to_gate_on(tmp_path):
     bin_path = _fixed_capture(tmp_path, {'fire_start_t_us': 1_083_200, 'gate_pulse_ms': 2000})
     out = tmp_path / 'o.csv'

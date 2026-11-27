@@ -1,8 +1,9 @@
 #pragma once
 // ads1262.h — ADS1262 32-bit delta-sigma ADC driver for ESP32.
 //
-// Single channel: load cell differential pair on AIN0(+)/AIN1(-), PGA gain 32,
-// 4800 SPS through the sinc4 filter, ratiometric AVDD/AVSS reference (all in config.h).
+// Single channel: load cell differential pair on AIN2(+)/AIN3(-), PGA gain 32,
+// 4800 SPS through the sinc4 filter, ratiometric to the external reference on AIN0/AIN1
+// (PCB rev A: the +5VA excitation rail and GND). All of it is in config.h.
 //
 // INTERFACE = 0x04 (STATUS byte on, checksum off; datasheet Table 9-37).
 // RDATA1 response: [STATUS][D3][D2][D1][D0] = 5 bytes, so the full frame including

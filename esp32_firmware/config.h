@@ -6,48 +6,75 @@
 // ==============================================================================
 // This is the ONLY file where pin numbers should be defined.
 //
-// Board: DOIT ESP32 DEVKIT V1 (ESP32-WROOM-32, no PSRAM)
+// Board: DOIT ESP32 DEVKIT V1 (ESP32-WROOM-32, no PSRAM), socketed on the
+//        TEST STAND DAQ (ESP32) PCB rev A — KiCad project PCBs/test_stand_esp32.
 // FQBN:  esp32:esp32:esp32doit-devkit-v1
 //
+// Every assignment below is taken from that schematic's netlist (net name in
+// brackets). The pre-PCB jumper harness used a different map; it is in git history.
+//
 // ESP32 pin assignments (silkscreen label -> GPIO):
-//   -- ADS1262 on VSPI ------------------------------------------------------
-//   D21    GPIO21  ADS_DRDY_PIN      (ADS1262 DRDY, polled — active LOW)
-//   D19    GPIO19  ADS_SPI_MISO_PIN  (wired to the pin marked MISO/DOUT on the ADS board)
-//   D18    GPIO18  ADS_SPI_MOSI_PIN  (wired to the pin marked MOSI/DIN on the ADS board)
-//   D5     GPIO5   ADS_SPI_SCK_PIN   (ADS1262 SCLK)
-//   TX2    GPIO17  ADS_CS_PIN        (ADS1262 CS, active LOW)
-//   RX2    GPIO16  ADS_START_PIN     (ADS1262 START/SYNC)
-//   D4     GPIO4   ADS_RESET_PIN     (ADS1262 RESET, active LOW)
-//   -- microSD on HSPI ------------------------------------------------------
-//   D33    GPIO33  SD_MISO_PIN
-//   D26    GPIO26  SD_MOSI_PIN
-//   D25    GPIO25  SD_SCK_PIN
-//   D27    GPIO27  SD_CS_PIN
-//   -- Ignition / control ---------------------------------------------------
-//   D12    GPIO12  MOSFET_GATE_PIN   (Pyro ch1, HIGH=fire; 10k pull-down REQUIRED — see note)
-//   D13    GPIO13  MOSFET_GATE_PIN_2 (Pyro ch2, fired simultaneously with ch1)
-//   D15    GPIO15  BUTTON_PIN        (fire trigger; INPUT_PULLUP, active LOW — button to GND)
-//   -- ADS1262 analog inputs ------------------------------------------------
-//   AIN0: Load cell (+)      }  differential pair, PGA gain 32
-//   AIN1: Load cell (-)      }
+//   -- ADS1262 (U3) on VSPI, 47R series resistor on every line ---------------
+//   D18    GPIO18  ADS_SPI_SCK_PIN   [ADC_SCLK]
+//   D19    GPIO19  ADS_SPI_MISO_PIN  [ADC_DOUT]   ADS1262 DOUT/DRDY
+//   D23    GPIO23  ADS_SPI_MOSI_PIN  [ADC_DIN]
+//   D5     GPIO5   ADS_CS_PIN        [ADC_CS]     active LOW, 10k pull-up (R26)
+//   D4     GPIO4   ADS_DRDY_PIN      [ADC_DRDY]   dedicated DRDY pin, polled, active LOW
+//   D21    GPIO21  ADS_RESET_PIN     [ADC_RESET]  active LOW, 10k pull-up (R27)
+//   D22    GPIO22  ADS_START_PIN     [ADC_START]  10k pull-down (R28): no conversions until commanded
+//   -- microSD module (J6) on HSPI, 22R series resistors --------------------
+//   D14    GPIO14  SD_SCK_PIN        [SD_SCK]
+//   D27    GPIO27  SD_MISO_PIN       [SD_MISO]    10k pull-up (R45)
+//   D13    GPIO13  SD_MOSI_PIN       [SD_MOSI]
+//   D15    GPIO15  SD_CS_PIN         [SD_CS]      10k pull-up (R44)
+//   -- Ignition: two low-side NexFETs (Q20, Q21) on the switched pyro bus ----
+//   D25    GPIO25  MOSFET_GATE_PIN   [PY1_FIRE]   HIGH = fire, 10k gate pull-down (R73)
+//   D26    GPIO26  MOSFET_GATE_PIN_2 [PY2_FIRE]   HIGH = fire, 10k gate pull-down (R77)
+//   -- Analog sense, ADC1 (usable with WiFi on), all 100k/10k dividers + 100 nF ----
+//   D34    GPIO34  ARM_SENSE_PIN     [ARM_SENSE]  pyro bus AFTER the arm key (J8)
+//   D35    GPIO35  VBAT_SENSE_PIN    [VBAT_SENSE] main 3S battery after the reverse-polarity FET
+//   VP     GPIO36  PYRO1_CONT_PIN    [PY1_CONT]   igniter 1 low side (J9.2)
+//   VN     GPIO39  PYRO2_CONT_PIN    [PY2_CONT]   igniter 2 low side (J10.2)
+//   -- Indicators: each through a low-side IRLML6244, HIGH = on ----------------
+//   D32    GPIO32  LED_RED_PIN       [LED_R]
+//   D33    GPIO33  LED_GREEN_PIN     [LED_G]
+//   D2     GPIO2   LED_BLUE_PIN      [LED_B]      also the DevKit's on-board blue LED
+//   D12    GPIO12  BUZZER_PIN        [BUZZER]     BZ1 from +5V, flyback D13
+//   -- Not connected on the PCB: GPIO0 (BOOT button), GPIO16, GPIO17, TX0/RX0 (USB serial)
+//   -- There is NO push-button. The countdown is started by the FIRE serial command
+//      (see state_machine.h); the arm key J8 is the hardware interlock.
+//
+//   ADS1262 analog inputs (U3; every pair has a 10k + 2.2nF diff + 220pF CM RC filter):
+//   AIN0/AIN1  external reference REF_P/REF_N = +5VA excitation rail / GND (net ties NT1, NT2)
+//   AIN2/AIN3  load cell J2       SIG+ / SIG-     PGA gain 32   (sampled)
+//   AIN4/AIN5  strain bridge J3   SIG+ / SIG-                   (wired, not sampled yet)
+//   AIN6/AIN7  pressure J4        SIG / return    PGA bypassed  (wired, not sampled yet)
+//   AIN8/AIN9  NTC J5             top / return    PGA bypassed  (wired, not sampled yet)
+//   AINCOM     tied to REFOUT (2.5 V): needs POWER.INTREF on
+//   Clock: internal oscillator (XTAL1/CLKIN = DGND). AVDD = +5VA from a TPS7A4700 set
+//   to 5.0 V, DVDD = the DevKit's 3V3.
 //
 // TO CHANGE A PIN: edit the constexpr below, then rebuild. Nothing else to touch.
+// The bench sketches in tools/ mirror these by hand — change them too.
 // ==============================================================================
 //
 // !! STRAPPING-PIN NOTES — read before powering up:
 //
-//   GPIO12 (pyro ch1) is the MTDI strapping pin. It MUST be LOW at boot; if it is
-//   HIGH when the ESP32 releases reset, the chip selects a 1.8 V flash supply and
-//   will not boot. The 10 kOhm gate pull-down on the ignition board holds it LOW, so
-//   this is safe as wired — but never fit a pull-UP on this gate, and confirm the
-//   pull-down is actually populated before first power-on.
+//   GPIO12 (buzzer) is the MTDI strapping pin. It MUST be LOW at boot; if it is HIGH
+//   when the ESP32 releases reset, the chip selects a 1.8 V flash supply and will not
+//   boot. R60 (100k) holds the buzzer FET gate, and so this pin, LOW. Never fit a pull-up.
 //
-//   GPIO15 (button) is the MTDO strapping pin. Holding the button down through boot
-//   silences the ROM bootloader log on TX0. Harmless, but it is why the boot banner
-//   can go missing if you power up mid-press.
+//   GPIO15 (SD CS) is MTDO. R44 pulls it HIGH, which is the default (ROM boot log on).
+//   GPIO5 (ADS CS) must be HIGH at boot; R26 pulls it HIGH.
+//   GPIO2 (blue LED) must be LOW or floating to enter download mode; R58 (100k, behind
+//   R57's 100R) pulls it LOW.
 //
-//   GPIO17/GPIO16 are used for PSRAM on WROVER modules. The DevKit v1 carries a
-//   plain WROOM-32 with no PSRAM, so they are free for ADS CS/START as wired here.
+//   The pyro gates (GPIO25/26) are not strapping pins. They float as inputs until
+//   Ignition::begin() runs, and R73/R77 hold the gates LOW in that window.
+//
+// !! POWER: the ADS1262's analog supply (+5VA) comes from the main battery (J1). On
+// USB power alone the ADC stays in reset, verifyId() fails and the stand halts. The
+// LEDs and buzzer run from the battery's 5 V buck too, so they stay dark on USB alone.
 
 #if !defined(ARDUINO_ARCH_ESP32)
 #  error "This firmware requires an ESP32 board. Select 'DOIT ESP32 DEVKIT V1' in Tools > Board."
@@ -61,15 +88,16 @@
 #include <stdint.h>
 
 // -- ADS1262 SPI bus (VSPI / SPI3) -----------------------------------------
-constexpr int8_t  ADS_SPI_SCK_PIN  = 5;   // ADS1262 SCLK
-constexpr int8_t  ADS_SPI_MISO_PIN = 19;  // ADS1262 DOUT (marked MISO on the ADS board)
-constexpr int8_t  ADS_SPI_MOSI_PIN = 18;  // ADS1262 DIN  (marked MOSI on the ADS board)
-constexpr uint8_t ADS_CS_PIN       = 17;  // TX2 — ADS1262 CS (active LOW)
+// The PCB uses VSPI's default pins (18/19/23/5).
+constexpr int8_t  ADS_SPI_SCK_PIN  = 18;  // [ADC_SCLK] ADS1262 SCLK
+constexpr int8_t  ADS_SPI_MISO_PIN = 19;  // [ADC_DOUT] ADS1262 DOUT/DRDY
+constexpr int8_t  ADS_SPI_MOSI_PIN = 23;  // [ADC_DIN]  ADS1262 DIN
+constexpr uint8_t ADS_CS_PIN       = 5;   // [ADC_CS]   ADS1262 CS (active LOW)
 
 // -- ADS1262 control pins ---------------------------------------------------
-constexpr uint8_t ADS_START_PIN = 16;  // RX2 — ADS1262 START/SYNC
-constexpr uint8_t ADS_RESET_PIN = 4;   // ADS1262 RESET (active LOW)
-constexpr uint8_t ADS_DRDY_PIN  = 21;  // ADS1262 DRDY (polled by the core-0 ADC task)
+constexpr uint8_t ADS_START_PIN = 22;  // [ADC_START] ADS1262 START/SYNC
+constexpr uint8_t ADS_RESET_PIN = 21;  // [ADC_RESET] ADS1262 RESET/PWDN (active LOW)
+constexpr uint8_t ADS_DRDY_PIN  = 4;   // [ADC_DRDY]  ADS1262 DRDY (polled by the ADC task)
 
 // The fast GPIO helpers in ads1262.cpp use the low GPIO bank registers, which only
 // cover GPIO0..31. Both of these must stay below 32.
@@ -78,36 +106,82 @@ static_assert(ADS_DRDY_PIN < 32, "ADS_DRDY_PIN must be GPIO0..31 for fast regist
 
 // -- microSD SPI bus (HSPI / SPI2) -----------------------------------------
 // Separate bus from the ADS1262 so SD writes never contend with ADC reads.
-constexpr int8_t  SD_SCK_PIN  = 25;
-constexpr int8_t  SD_MISO_PIN = 33;
-constexpr int8_t  SD_MOSI_PIN = 26;  // NOTE: spec said "D29"; GPIO29 does not exist on the
-                                     // ESP32 (it skips 20, 24, 28-31). GPIO26 is the header
-                                     // neighbour of SD_SCK(25)/SD_CS(27). Change if mis-wired.
-constexpr uint8_t SD_CS_PIN   = 27;
+// HSPI's default pins except MISO: the default MISO is GPIO12, the MTDI strap, so the
+// PCB puts MISO on GPIO27.
+constexpr int8_t  SD_SCK_PIN  = 14;  // [SD_SCK]
+constexpr int8_t  SD_MISO_PIN = 27;  // [SD_MISO]
+constexpr int8_t  SD_MOSI_PIN = 13;  // [SD_MOSI]
+constexpr uint8_t SD_CS_PIN   = 15;  // [SD_CS]
 
-// SPI clock for the card. 16 MHz is the reliable-on-jumper-wires default and leaves
-// ample headroom over the 19 kB/s burst stream (4800 SPS x 4 B). Drop to 8 MHz if the card
-// throws mount/write errors on a long harness; 20-25 MHz is fine on a clean PCB.
+// SPI clock for the card. 16 MHz leaves ample headroom over the 19 kB/s burst stream
+// (4800 SPS x 4 B). The card sits on a module at the end of a 6-pin header (J6) with
+// 22R series resistors, so drop to 8 MHz if it throws mount or write errors.
 constexpr uint32_t SD_SPI_FREQ_HZ = 16000000;
 
 // -- Ignition ---------------------------------------------------------------
-constexpr uint8_t MOSFET_GATE_PIN   = 12;  // Pyro ch1 gate (HIGH = fire, default LOW = SAFE)
-constexpr uint8_t MOSFET_GATE_PIN_2 = 13;  // Pyro ch2 gate (same timing, fired simultaneously)
-// No continuity sense circuit is fitted — checkContinuity() returns CONT_GOOD.
+// Two channels on the shared pyro bus. A channel is fired only if it showed continuity
+// when FIRE was accepted (see StateMachine), and both fire with the same timing.
+constexpr uint8_t MOSFET_GATE_PIN   = 25;  // [PY1_FIRE] igniter 1, J9 (HIGH = fire)
+constexpr uint8_t MOSFET_GATE_PIN_2 = 26;  // [PY2_FIRE] igniter 2, J10 (HIGH = fire)
 
-// -- Fire trigger button ----------------------------------------------------
-// Wired INPUT_PULLUP, active LOW (button between GPIO15 and GND).
-// Press once to start the countdown; press again to cancel (during countdown or warning).
-constexpr uint8_t BUTTON_PIN = 15;
+constexpr uint8_t PYRO_CH1 = 0x01;  // channel bits for Ignition::fire()
+constexpr uint8_t PYRO_CH2 = 0x02;
+constexpr uint8_t PYRO_CHANNEL_COUNT = 2;
+
+// -- Analog sense (ESP32 ADC1) ----------------------------------------------
+// All four are input-only pins with the same divider: 100k from the sensed node, 10k to
+// GND, 100 nF across the 10k (R70/R71/C70, R2/R3/C2, R74/R75/C71, R78/R79/C72). Read with
+// analogReadMilliVolts() at 6 dB attenuation (about 150-1750 mV, i.e. up to ~19 V of
+// bus). A full 3S pack (12.6 V) reads 1145 mV, mid-range where the ADC is most linear.
+// Readings below ~150 mV (bus under ~1.6 V) are not accurate, which is far below every
+// threshold here.
+constexpr uint8_t ARM_SENSE_PIN  = 34;  // [ARM_SENSE]  pyro bus, after the 10 A fuse and arm key
+constexpr uint8_t VBAT_SENSE_PIN = 35;  // [VBAT_SENSE] main battery (+BATT)
+constexpr uint8_t PYRO1_CONT_PIN = 36;  // [PY1_CONT]   igniter 1 low side (Q20 drain)
+constexpr uint8_t PYRO2_CONT_PIN = 39;  // [PY2_CONT]   igniter 2 low side (Q21 drain)
+constexpr float   SENSE_DIVIDER_RATIO = (100000.0f + 10000.0f) / 10000.0f;  // 11.0
+
+constexpr uint32_t SENSE_PERIOD_MS = 10;   // all four pins read every 10 ms by the state task
+
+// Arm key. The key (J8) is in series with the pyro supply, so it is sensed as the bus
+// voltage behind it: ON above KEY_ON_MV, OFF below KEY_OFF_MV, unchanged in between.
+// ON must hold for KEY_ON_SAMPLES consecutive reads (50 ms) before it counts; OFF needs
+// only KEY_OFF_SAMPLES (20 ms), because reacting to OFF is the fail-safe direction.
+constexpr uint16_t KEY_ON_MV       = 6000;
+constexpr uint16_t KEY_OFF_MV      = 4000;
+constexpr uint8_t  KEY_ON_SAMPLES  = 5;
+constexpr uint8_t  KEY_OFF_SAMPLES = 2;
+// FIRE is refused below PYRO_MIN_MV (3.0 V/cell); the heartbeat warns below PYRO_LOW_WARN_MV.
+constexpr uint16_t PYRO_MIN_MV      = 9000;
+constexpr uint16_t PYRO_LOW_WARN_MV = 10500;
+
+// Continuity. With the key ON and the gate off, a channel's low side sits at the bus
+// voltage through an intact igniter (~1 ohm against the 110k divider), and at ~0 V when
+// the igniter is open. The sense pins share the bus's divider, so the decision is a ratio
+// to the bus and does not depend on battery charge. Below CONT_OPEN_RATIO is OPEN, at or
+// above CONT_GOOD_RATIO is GOOD, in between is UNKNOWN (treated as not good). The gap
+// absorbs Schottky flyback leakage (D21/D22) and ADC error. Meaningless with the key OFF
+// (no bus), so that reads UNKNOWN. It cannot tell a good igniter from a dead short.
+constexpr float   CONT_GOOD_RATIO = 0.80f;
+constexpr float   CONT_OPEN_RATIO = 0.40f;
+constexpr uint8_t CONT_SAMPLES    = 3;   // consecutive agreeing reads before a change (30 ms)
+
+// -- Serial command interface (USB, 115200) ----------------------------------
+// The PCB has no button. Until the protocol-v3 remote link exists, the countdown is
+// started by typing FIRE in a serial monitor (line ending: Newline or Both NL & CR).
+constexpr uint8_t  SERIAL_CMD_MAX_LEN     = 16;
+constexpr uint32_t SERIAL_CMD_STALE_MS    = 1000;  // a partial line older than this is dropped
 
 // -- Status indicators ------------------------------------------------------
-// !! PLACEHOLDER PINS — replace these four with your actual wiring.
-// These are the free, output-capable GPIOs left over after the ADS/SD/pyro/button
-// assignments above. Nothing else in the firmware needs to change when you edit them.
-constexpr uint8_t LED_RED_PIN   = 32;  // TODO: confirm — countdown / warning LED
-constexpr uint8_t LED_GREEN_PIN = 22;  // TODO: confirm — SAFE/IDLE status LED
-constexpr uint8_t LED_BLUE_PIN  = 23;  // TODO: confirm — init / post-burn LED
-constexpr uint8_t BUZZER_PIN    = 14;  // TODO: confirm — passive piezo buzzer (tone())
+constexpr uint8_t LED_RED_PIN   = 32;  // [LED_R] countdown / warning
+constexpr uint8_t LED_GREEN_PIN = 33;  // [LED_G] SAFE / IDLE
+constexpr uint8_t LED_BLUE_PIN  = 2;   // [LED_B] init / post-burn
+constexpr uint8_t BUZZER_PIN    = 12;  // [BUZZER] BZ1, low-side FET from +5V
+
+// BZ1 is "Ark's 11 mm buzzer"; the PCB suits either kind. false = magnetic transducer
+// driven with tone() at BUZZER_FREQ_HZ; true = active (self-oscillating) buzzer driven DC.
+constexpr bool     BUZZER_IS_ACTIVE = false;
+constexpr uint16_t BUZZER_FREQ_HZ   = 2000;
 
 // -- ADS1262 configuration --------------------------------------------------
 // 4 MHz SPI. It was raised from the project's historical 2 MHz for 38400 SPS, where a
@@ -116,7 +190,11 @@ constexpr uint8_t BUZZER_PIN    = 14;  // TODO: confirm — passive piezo buzzer
 // what static fire 2's wiring ran clean at. The datasheet permits up to 8 MHz SCLK.
 constexpr uint32_t ADS_SPI_BAUDRATE = 4000000;
 
-constexpr float    ADS_VREF_V        = 5.22f;   // AVDD reference (= VEX, ratiometric)
+// External reference on AIN0/AIN1: the +5VA rail that also excites the bridges, so the
+// measurement is ratiometric and the exact value cancels out of N/count (it only enters
+// countsToVolts() and the sidecar). +5VA is a TPS7A4700 set to 5.0 V (ANY-OUT 1.4 V +
+// 3P2V + 0P4V). Until PCB rev A this was the 5.22 V AVDD of the jumper harness.
+constexpr float    ADS_VREF_V        = 5.00f;
 constexpr uint8_t  ADS_PGA_GAIN      = 32;      // PGA gain setting (x32)
 // 4800 SPS with the sinc4 filter (LOADCELL_FILTER below). Until 2026-11 this was 38400
 // SPS, which the chip can only run with sinc5: 12x the noise for bandwidth a thrust
@@ -137,7 +215,7 @@ constexpr uint8_t RESET_AFTER_N_TIMEOUTS = 5;
 // -- Load cell --------------------------------------------------------------
 constexpr uint16_t LOADCELL_CAPACITY_KG    = 300;
 constexpr float    LOADCELL_SENSITIVITY_MV = 2.000f;  // mV/V output at full scale
-constexpr float    LOADCELL_EXCITATION_V   = 5.22f;   // VEX — must match ADS_VREF_V (ratiometric)
+constexpr float    LOADCELL_EXCITATION_V   = ADS_VREF_V;  // VEX: J2.1 is +5VA, the reference rail
 
 // Theoretical newtons-per-count, used until a real two-point calibration is stored.
 //   ADC full scale  = +/- VREF / GAIN
@@ -159,6 +237,11 @@ constexpr float DEFAULT_N_PER_COUNT =
 // the +-3k-count baseline shifts from handling. That is -0.61% from DEFAULT_N_PER_COUNT.
 // The 5 kg weights (labelled 5.25 kg, +-10 g) read 2-4% light and moved with placement
 // (the pair read 10.05 kg alone, 10.17 kg stacked), so they were left out of the fit.
+//
+// PCB rev A: that fit was made on the jumper harness (AVDD/AVSS reference). The cell is
+// the same and the reading is ratiometric either way. A different ADS1262 adds at most
+// +-0.03% gain error (datasheet: +-300 ppm max, gain 1-32), so the value carries over.
+// Still, check one known mass on the new board before a fire (README bench step B6).
 constexpr float CALIBRATED_N_PER_COUNT = 2.1275e-5f;
 
 // -- Safety defaults --------------------------------------------------------
@@ -214,16 +297,16 @@ constexpr UBaseType_t ADC_TASK_PRIO    = 21;
 constexpr UBaseType_t STATE_TASK_PRIO  = 5;   // must preempt the SD task — owns fire timing
 constexpr UBaseType_t SD_TASK_PRIO     = 3;
 static_assert(ADC_TASK_PRIO < 22, "ADC task must not starve the esp_timer pyro cutoff");
-constexpr uint32_t    STATE_TICK_MS    = 2;   // state machine / button / LED cadence
+constexpr uint32_t    STATE_TICK_MS    = 2;   // state machine / serial commands / LED cadence
 
 // -- State byte values ------------------------------------------------------
-constexpr uint8_t STATE_IDLE      = 0x00;  // Waiting for button press; green solid + blue 1 Hz heartbeat
+constexpr uint8_t STATE_IDLE      = 0x00;  // Waiting for the FIRE command; green solid + blue 1 Hz heartbeat
 constexpr uint8_t STATE_COUNTDOWN = 0x01;  // Countdown (first 25 s); red LED 2 Hz blink
 constexpr uint8_t STATE_WARNING   = 0x02;  // Final 5 s; red LED solid, buzzer continuous
 constexpr uint8_t STATE_FIRING    = 0x03;  // Burst capture; all LEDs off, buzzer off
 constexpr uint8_t STATE_POSTBURN  = 0x04;  // Post-burn monitoring 20 s; blue solid
 
-// -- Continuity byte values (no sense circuit fitted — always CONT_GOOD) ----
+// -- Continuity byte values (PyroSense::continuity(); see CONT_GOOD_RATIO) ----
 constexpr uint8_t CONT_UNKNOWN = 0x00;
 constexpr uint8_t CONT_GOOD    = 0x01;
 constexpr uint8_t CONT_OPEN    = 0x02;
@@ -337,19 +420,20 @@ constexpr uint8_t STATUS_ADC1     = 0x40;  // ADC1 data new since the last ADC1 
 // builds) is void. Per datasheet 9.4.7.2 a DRDY-gated read should see ADC1 = 1.
 // Re-verify on the bench before wiring any data-quality logic to it.
 constexpr uint8_t STATUS_EXTCLK   = 0x20;  // ADC believes it is on an external clock
-// REF_ALM: VREF (REFP - REFN) below ~0.4 V (datasheet 9.3.8.4). With LOADCELL_REFMUX =
-// AVDD/AVSS that needs the analog supply itself to collapse, far below the ADC's 4.75 V
-// operating minimum, so a healthy stand ALWAYS reads 0. A non-zero count means the status
-// byte is misaligned (framing) or AVDD collapsed. It does NOT detect excitation sag or a
-// broken excitation wire — the reference is taken inside the chip, not at the bridge.
+// REF_ALM: VREF (REFP - REFN) below ~0.4 V (datasheet 9.3.8.4). On PCB rev A the reference
+// is AIN0/AIN1, joined on the board to +5VA and GND (net ties NT1/NT2) — the same rail as
+// AVDD — so it still needs the analog supply itself to collapse, and a healthy stand ALWAYS
+// reads 0. A non-zero count means the status byte is misaligned (framing), +5VA collapsed,
+// or the REF_P/REF_N traces are open. It does NOT detect excitation sag or a broken
+// excitation wire at the cell: the reference is taken at the board, not at the bridge.
 constexpr uint8_t STATUS_REF_ALM  = 0x10;
 constexpr uint8_t STATUS_PGAL_ALM = 0x08;  // a PGA output within 0.2 V of AVSS
 constexpr uint8_t STATUS_PGAH_ALM = 0x04;  // a PGA output within 0.2 V of AVDD
 constexpr uint8_t STATUS_PGAD_ALM = 0x02;  // PGA differential output beyond +/-105% FS
 constexpr uint8_t STATUS_RESET    = 0x01;  // ADC reset since configure() cleared POWER.RESET
 
-// PGA alarms. At gain 32 the cell's full output (2 mV/V x 5.22 V = 10.4 mV) is 6.4% of the
-// +/-163 mV ADC range, so a load — even a gross overload — cannot trip these. They mean an
+// PGA alarms. At gain 32 the cell's full output (2 mV/V x 5.0 V = 10 mV) is 6.4% of the
+// +/-156 mV ADC range, so a load — even a gross overload — cannot trip these. They mean an
 // input driven near a rail: an open or shorted load-cell signal wire. Treat as a wiring fault.
 constexpr uint8_t STATUS_PGA_ALM_MASK = STATUS_PGAL_ALM | STATUS_PGAH_ALM | STATUS_PGAD_ALM;
 
@@ -375,27 +459,69 @@ static_assert(RDATA1_FRAME_BYTES == 6,
               "ADS1262 read path decodes [opcode][STATUS][D1..D4]");
 
 // -- ADS1262 POWER register (01h) ------------------------------------------
-// Reset value 11h: bit4 RESET (reset indicator, cleared by writing 0), bit0 INTREF (internal
-// 2.5 V reference, on by default). 0x01 clears RESET and keeps INTREF at its default, so
-// STATUS bit 0 afterwards means "the ADC reset since configure()" instead of "always 1".
-constexpr uint8_t ADS_POWER_VALUE = 0x01;
+// Reset value 11h: bit4 RESET (reset indicator, cleared by writing 0), bit1 VBIAS (AINCOM
+// level shift), bit0 INTREF (internal 2.5 V reference, on by default). 0x01 clears RESET
+// and keeps INTREF on, so STATUS bit 0 afterwards means "the ADC reset since configure()"
+// instead of "always 1".
+//
+// INTREF is not the conversion reference (that is AIN0/AIN1), but PCB rev A ties AINCOM to
+// REFOUT, so INTREF must stay ON to hold AINCOM at 2.5 V instead of floating. VBIAS must
+// stay OFF, or it would drive AINCOM against REFOUT.
+constexpr uint8_t POWER_INTREF_BIT = 0x01;
+constexpr uint8_t POWER_VBIAS_BIT  = 0x02;
+constexpr uint8_t ADS_POWER_VALUE  = POWER_INTREF_BIT;
+static_assert((ADS_POWER_VALUE & POWER_INTREF_BIT) != 0,
+              "INTREF must stay on: REFOUT biases AINCOM on PCB rev A");
+static_assert((ADS_POWER_VALUE & POWER_VBIAS_BIT) == 0,
+              "VBIAS must stay off: AINCOM is already driven by REFOUT");
 
 // -- ADS1262 IDACMUX register (0Dh) ----------------------------------------
 // Each 4-bit field: 1011 = no connection (reset BBh). 1100-1111 are RESERVED codes, so the
 // 0xFF this firmware used to write was out of spec. Harmless with IDACMAG = 0, but wrong.
 constexpr uint8_t IDACMUX_NO_CONNECTION = 0xBB;
 
-// -- Load cell channel ADC config ------------------------------------------
-// Differential pair on AIN0(+)/AIN1(-).
-constexpr uint8_t LOADCELL_MUXP = 0x00;  // AIN0 (+)
-constexpr uint8_t LOADCELL_MUXN = 0x01;  // AIN1 (-)
+// -- ADS1262 input multiplexer (INPMUX 06h: MUXP bits[7:4], MUXN bits[3:0]) ----
+constexpr uint8_t AIN0 = 0x0, AIN1 = 0x1, AIN2 = 0x2, AIN3 = 0x3, AIN4 = 0x4,
+                  AIN5 = 0x5, AIN6 = 0x6, AIN7 = 0x7, AIN8 = 0x8, AIN9 = 0x9;
 
-// REFMUX 0x24 = RMUXP(AVDD)/RMUXN(AVSS): ratiometric against VEX = 5.22 V, so
-// excitation drift cancels out. 0x00 would select the internal 2.5 V reference, which is
-// powered (POWER.INTREF defaults on; ADS_POWER_VALUE keeps it on) but unused here.
-// Datasheet 9.3.8.3 recommends taking the reference from the bridge excitation on the
-// external reference pins instead of AVDD for precision work — a hardware change.
-constexpr uint8_t LOADCELL_REFMUX = 0x24;
+// -- Load cell channel ADC config ------------------------------------------
+// J2 SIG+ / SIG- through the 10k/2.2nF/220pF filter (R30/R31, C30-C32) to AIN2/AIN3.
+// AIN0/AIN1 are the reference, so they must never be selected as a signal input.
+constexpr uint8_t LOADCELL_MUXP = AIN2;  // [LC_P_F] (+)
+constexpr uint8_t LOADCELL_MUXN = AIN3;  // [LC_N_F] (-)
+
+// REFMUX (0Fh): RMUXP bits[5:3], RMUXN bits[2:0]; 001 selects AIN0 / AIN1 (datasheet
+// Table 50). 0x09 = external reference on AIN0(+)/AIN1(-), which PCB rev A wires to the
+// +5VA excitation rail and GND with 100 nF (C27) across them — the arrangement datasheet
+// 9.3.8 recommends for bridges. Before the PCB this was 0x24 (AVDD/AVSS inside the chip).
+constexpr uint8_t REFMUX_EXT_AIN0_AIN1 = (0x1 << 3) | 0x1;
+constexpr uint8_t LOADCELL_REFMUX      = REFMUX_EXT_AIN0_AIN1;
+static_assert(LOADCELL_REFMUX == 0x09, "REFMUX field packing");
+
+// -- Auxiliary channels: WIRED ON THE PCB, NOT SAMPLED YET ------------------------
+// The ADS1262 has one ADC, so reading any of these means re-pointing INPMUX away from the
+// load cell and waiting out the sinc4 settling (~1 ms) on every switch, which would break
+// the continuous 4800 SPS load-cell stream. Nothing below is written to the chip yet; it
+// records how each input is wired so that sampling them later is a scheduling change only.
+// All three share the AIN0/AIN1 reference with the load cell, so all are ratiometric.
+//
+// Strain bridge J3 (same pinout as J2): a bridge like the load cell, PGA gain 32.
+constexpr uint8_t STRAIN_MUXP      = AIN4;    // [SG_P_F]
+constexpr uint8_t STRAIN_MUXN      = AIN5;    // [SG_N_F]
+constexpr uint8_t STRAIN_GAIN_CODE = GAIN_32;
+// Pressure transducer J4: 0.5-4.5 V ratiometric output on +5VA. The negative input is the
+// sensor's own ground return at 0 V, below the PGA's AVSS + 0.3 V input floor, so the PGA
+// must be bypassed (MODE2 bit 7), which makes the range +-VREF at unity gain.
+constexpr uint8_t PRESSURE_MUXP    = AIN6;    // [PT_P_F] signal
+constexpr uint8_t PRESSURE_MUXN    = AIN7;    // [PT_N_F] return (NT3 to GND)
+constexpr bool    PRESSURE_PGA_BYPASS = true;
+// NTC J5: R36 (10k 1%) from +5VA to the NTC, NTC to GND. AIN8 is the NTC's top, AIN9 its
+// return, so counts/2^31 = R_ntc / (R_ntc + NTC_TOP_OHMS). PGA bypassed (input near 0 V).
+constexpr uint8_t NTC_MUXP         = AIN8;    // [NTC_P_F]
+constexpr uint8_t NTC_MUXN         = AIN9;    // [NTC_N_F]
+constexpr bool    NTC_PGA_BYPASS   = true;
+constexpr float   NTC_TOP_OHMS     = 10000.0f;
+constexpr uint8_t MODE2_PGA_BYPASS = 0x80;
 
 // -- Boot tare --------------------------------------------------------------
 constexpr uint16_t ZERO_SAMPLE_COUNT = 200;   // samples averaged per tare iteration

@@ -76,7 +76,8 @@ DEFAULT_META = {
     # frames to measure the real rate from (captures before 2026-11 ran 38400).
     "sample_rate_sps": 4800,
     "tare_offset_counts": 0,
-    # 300 kg cell, 2.000 mV/V, 5.22 V excitation, PGA gain 32.
+    # 300 kg cell, 2.000 mV/V, PGA gain 32. Ratiometric: the excitation and reference
+    # voltages cancel (5.22 V on the old harness, 5.00 V on PCB rev A give the same scale).
     "scale_n_per_count": (300 * 9.80665)
     / (2147483648.0 * ((2.000 * 5.22 / 1000.0) / (5.22 / 32.0))),
 }
@@ -312,11 +313,25 @@ def decode(bin_path: Path, out_path: Path, raw_only: bool,
         shift = gate_on_s if t0_at_fire else 0.0
         on_s = gate_on_s - shift
         pulse_ms = meta.get("gate_pulse_ms")
-        if pulse_ms is not None:
+        # PCB rev A firmware: pulse_cut_t_us is the micros() at which an abort (serial
+        # input or the arm key going OFF) lowered the gates early; 0 means the full pulse ran.
+        cut_us = int(meta.get("pulse_cut_t_us") or 0)
+        if cut_us:
+            d_cut = (cut_us - int(meta["fire_start_t_us"])) & 0xFFFFFFFF
+            cut_ms = d_cut / 1000.0
+            print(f"  gate on at t={on_s:.4f} s, off at t={on_s + cut_ms / 1000.0:.4f} s "
+                  f"(pulse CUT by an abort after {cut_ms:.0f} ms"
+                  + (f" of {int(pulse_ms)}" if pulse_ms is not None else "") + ")",
+                  file=sys.stderr)
+        elif pulse_ms is not None:
             print(f"  gate on at t={on_s:.4f} s, off at t={on_s + float(pulse_ms) / 1000.0:.4f} s "
                   f"({int(pulse_ms)} ms pulse)", file=sys.stderr)
         else:
             print(f"  gate on at t={on_s:.4f} s", file=sys.stderr)
+    channels = meta.get("fire_channels")
+    if channels:
+        names = [n for bit, n in ((1, "J9"), (2, "J10")) if int(channels) & bit]
+        print(f"  fired {' + '.join(names)}", file=sys.stderr)
 
     if recover_misaligned:
         print(f"  recovered misaligned capture: tare offset {offset} counts "
@@ -344,9 +359,11 @@ def decode(bin_path: Path, out_path: Path, raw_only: bool,
               f"32 the cell cannot overload the PGA, so this is a wiring fault, not high "
               f"thrust. Treat those frames as invalid.", file=sys.stderr)
     if ref_alm_frames:
-        print(f"  !! {ref_alm_frames} frame(s) flagged REFERENCE ALARM — with the AVDD/AVSS "
-              f"reference this cannot be excitation sag: either the status byte is misaligned "
-              f"(framing) or the ADC's analog supply collapsed. Treat those frames as invalid.",
+        print(f"  !! {ref_alm_frames} frame(s) flagged REFERENCE ALARM — the reference is the "
+              f"5 V analog rail (AVDD/AVSS on the old harness, +5VA on AIN0/AIN1 on PCB rev A), "
+              f"so this cannot be excitation sag: either the status byte is misaligned "
+              f"(framing), the analog supply collapsed, or the reference traces are open. "
+              f"Treat those frames as invalid.",
               file=sys.stderr)
     if miss_frames:
         print(f"  !! {miss_frames} frame(s) saw a DRDY timeout", file=sys.stderr)
