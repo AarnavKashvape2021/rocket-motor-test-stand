@@ -46,7 +46,7 @@ def test_worker_boots_arms_fires_and_downloads_over_a_websocket(app):
     try:
         worker.connect_to(f"127.0.0.1:{server.port}", KEY)
         wait_for(app, lambda: server.model.state == defs.State.IDLE)
-        assert len(got["init"]) == 7
+        wait_for(app, lambda: len(got["init"]) == 7)       # the last step is still in flight
         worker.command("request_arm", {"window_s": 60})
         wait_for(app, lambda: worker._client.session_nonce is not None)   # ARM ACK received
         worker.command("fire", {})
