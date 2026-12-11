@@ -271,11 +271,11 @@ the transfer reads it back.
 
 **Automatic send after every burn.** When the SD task closes the burst it computes the
 file's CRC-32 as it writes (no second pass), closes the sidecar, and the stand sends
-`FILE_READY` for both files: name, size, CRC-32. That is the "send it with the SD flush"
+`FILE_READY` (a FILE_INFO, section 11) for both files: kind, number, size, CRC-32. That is the "send it with the SD flush"
 step. The app starts pulling at once:
 
-- The app sends `FILE_READ(name, offset, length)` requests, up to 8 outstanding, and the
-  stand answers each with a `FILE_CHUNK(name, offset, bytes)` of up to 1000 bytes. Each
+- The app sends `FILE_READ(kind, number, offset, length)` requests, up to 8 outstanding, and the
+  stand answers each with a `FILE_CHUNK(kind, number, offset, bytes)` of up to 1015 bytes (a chunk fills exactly MAX_PAYLOAD). Each
   frame already has its own CRC-32; a lost or bad chunk is simply re-requested.
 - When the app has every byte it checks the whole-file CRC-32 against `FILE_READY`, writes
   the file, and marks the capture "verified". A mismatch re-fetches the file.
@@ -295,8 +295,10 @@ step. The app starts pulling at once:
 - The SD task and the transfer share the card through one mutex. A transfer takes it per
   chunk; the 128 KB ring absorbs the wait for the idle CSV logging.
 - Only the controller may request files (spectators could otherwise block arming).
-- File names are matched against `BURST_\d{4}\.(bin|json)` and `ARROW_\d{4}\.csv`; anything
-  else is refused, so no path can be reached outside the card root.
+- File names on the card are matched against `BURST_\d{4,5}\.(bin|json)` and
+  `ARROW_\d{4,5}\.csv` (number at most 65535, since the session counter can pass 9999);
+  anything else is never listed or served. Requests name files by (kind, number), so no
+  path can reach outside the card root.
 
 **In the app:** a verified capture is saved to a per-test folder (section 13), decoded
 with the existing `decode_burst.py` logic, and opened in Results with the existing
@@ -314,24 +316,27 @@ header; the duplicate `STATE_*` list in `config.h` goes.
 
 **Constants:** `STATUS_HZ` 10 → 1. Remove `DATA_PACKETS_HZ`, `TELEMETRY_RATE_HZ`,
 `DATA_SAMPLES_PER_PACKET`. Add `QUIET_MAX_MS` 20000, `QUIET_RESUME_GRACE_MS` 5000,
-`FILE_CHUNK_MAX` 1000, `FILE_WINDOW` 8.
+`FILE_CHUNK_MAX` 1015, `FILE_WINDOW` 8, `PRETRIGGER_MS` 2000.
 
 **Changed messages**
-- `HELLO`: drop `telem_rate`; add `state`, `capture_s`, `quiet_max_ms`.
-- `STATUS`: redefined with the fields in section 7 (about 90 bytes).
+- `HELLO`: drop `telem_rate`; add `state`, `capture_s`, `pretrigger_ms`, `quiet_max_ms`.
+- `STATUS`: redefined with the fields in section 7 (95 bytes).
 - `DATA` (0x03): removed; the type number stays reserved.
 
 **New stand → client messages**
 
 | Type | Name | Payload |
 |---|---|---|
-| 0x07 | INIT_STEP | `step u8, result u8 (0 running / 1 pass / 2 fail), value i32, value2 i32` |
-| 0x08 | FILE_READY | `kind u8, number u16, size u32, crc32 u32` |
-| 0x09 | FILE_LIST_REPLY | `count u8`, then `count` x `{kind u8, number u16, size u32}` |
-| 0x0A | FILE_CHUNK | `kind u8, number u16, offset u32, n u16, data[n]` (n at most 1000) |
+| 0x07 | INIT_STEP | `step u8, result u8 (0 running / 1 pass / 2 fail / 3 info), value i32, value2 i32` |
+| 0x08 | FILE_INFO | `kind u8, number u16, size u32, crc32 u32 (0 = not known), purpose u8 (0 listing / 1 ready), index u16, total u16` |
+| 0x09 | FILE_CHUNK | `kind u8, number u16, offset u32, n u16, data[n]` (n at most 1015) |
 
-`kind`: 0 = `BURST_nnnn.bin`, 1 = `BURST_nnnn.json`, 2 = `ARROW_nnnn.csv`; `number` is
-`nnnn`. Files are named by (kind, number), never by a path string.
+- `kind`: 0 = `BURST_nnnn.bin`, 1 = `BURST_nnnn.json`, 2 = `ARROW_nnnn.csv`; `number` is
+  `nnnn`. Files are named by (kind, number), never by a path string.
+- "FILE_READY" in section 10 is a FILE_INFO with purpose 1 and a real CRC. A FILE_LIST
+  reply is one FILE_INFO per file (purpose 0, `index` of `total`); listing does not read
+  the files, so its `crc32` is 0, except the burst `.bin`, whose CRC is kept in its sidecar.
+  (One message per file keeps the generator's simple field-plus-tail layouts.)
 
 **New client → stand commands** (all need the controller lease; none need HMAC because
 none can energise a gate)
