@@ -396,7 +396,29 @@ far more than the 250 ms worst case seen) and the boot log says so.
 
 ## 13. Desktop app changes
 
-The app keeps PyQt6 and pyqtgraph and its four tabs. The old Pico serial protocol goes.
+The app keeps PyQt6 and pyqtgraph. The old Pico serial protocol goes, and so does the
+tab-and-label layout: the app is redesigned around **cards** (user request, 2026-12-11).
+Every reading the stand reports appears in a card instead of a console line.
+
+**Look and layout** (mockup: https://claude.ai/artifact/NdGAmY8mCh2UQcxmu5hicf; three
+screens, clickable)
+- A dark left sidebar with icon + label navigation (Stand, Arm & Fire, Results,
+  Calibration, Settings) and the connected stand's name and address at the bottom. It
+  replaces the tab bar and the toolbar.
+- Each screen has a title, a one-line explanation, and status pills at the top right:
+  link quality (RSSI and round trip), "You are in control", and the stand state.
+- Cards: white, 16 px corners, a 1 px border and a faint shadow, on a light grey ground.
+  Each card has a title, a status chip (dot + word, never colour alone), one large
+  reading in a monospaced font, a one-line caption, and label/value rows.
+- Colours: green for OK, amber for "live or needs attention", red only for FIRE, ABORT and
+  faults, blue for actions. Fonts: IBM Plex Sans for text and IBM Plex Mono for every
+  number (OFL licence, bundled with the app and loaded with `QFontDatabase`).
+- Qt mapping: a card is a `QFrame` with an object name styled in one app-wide QSS file;
+  card grids are `QGridLayout`s that reflow by column count when the window is resized;
+  plots are pyqtgraph with the same palette.
+- **Activity** card replaces the console: newest first, one line per event with time, a
+  coloured dot, a title and a plain-language detail, filters (All / Warnings / Commands),
+  and Save log. The raw frame log stays available in Settings for debugging.
 
 **Link layer** (`desktop_app/core/link/`, new)
 - `WsTransport` on `PyQt6.QtWebSockets` (checked: present in PyQt6 6.9.1), behind a
@@ -407,18 +429,26 @@ The app keeps PyQt6 and pyqtgraph and its four tabs. The old Pico serial protoco
 - `FileFetcher`: the windowed FILE_READ pull, resume after reconnect, whole-file CRC check.
 - Everything reaches the UI through Qt signals only.
 
-**Tabs**
-- **Stand:** connect (address, default 192.168.4.1), link state, RSSI and RTT; the live
-  init checklist; a subsystem health table (green/amber/red with the reason); the force
-  readout in N at 1 Hz with a 5-minute trend and min-max band; Tare; Retry init; Reboot.
-- **Arm / Fire:** a pre-arm checklist that greys out ARM and says why (key, bus V,
-  continuity per channel, SD, ADC, link). ARM, then HOLD TO FIRE (1.5 s press), then the
-  countdown. ABORT is the largest control; Esc and Space send ABORT whenever the stand is
-  ARMED or beyond. During the quiet window a banner says "Stand is radio-silent: capturing"
-  with the time left.
+**Screens**
+- **Stand:** a Thrust card (1 Hz force in N, min/max/samples, 5-minute trend with the
+  min-max band, Tare now) beside a Stand state card (state, "Ready to arm" or why not,
+  countdown/pulse/capture lengths, a button to Arm & Fire). Below: six subsystem cards
+  (Load cell ADC, SD card, Arm key and pyro bus, Igniters, Wireless link, Stand system),
+  then the Start-up checks card (the live init checklist, Retry init, Reboot) and the
+  Activity card. Connecting (address, default 192.168.4.1) happens from the sidebar.
+- **Arm & Fire:** a sequence stepper (Armed, Fire sent, Countdown, Firing, Transfer,
+  Results). One large panel shows the current phase: the pre-arm checklist with ARM, then
+  HOLD TO FIRE (1.5 s press), then the countdown with a full-width ABORT as the largest
+  control; Esc and Space send ABORT whenever the stand is ARMED or beyond. During the quiet
+  window the panel turns dark: "Firing · radio silent", the time until the stand reports
+  back, and ABORT still available. Beside it: a Live checks card and a "What happens next"
+  card.
 - **Calibration:** tare now; the known-mass wizard stays for later.
-- **Results:** transfer progress and "verified" badge; **Download firing data**; **Files on
-  stand** with per-file download; the existing analysis, plot and `.eng`/`.csv` export.
+- **Results:** a transfer card (progress, then "received and verified", where it was
+  saved); **Download firing data**; metric cards (class, impulse, peak, average, burn time,
+  rise time); the thrust curve card; a Radio quiet check card (noise before T-0 vs during
+  the quiet window); Export (.eng, .csv, .png); and a **Files on the stand** table with
+  per-file download.
 
 **Per-test folder:** `Documents/ARROW/tests/<date>_<time>_BURST_nnnn/` holding the `.bin`,
 `.json`, decoded `.csv`, `.eng`, and an `events.log` of everything the link saw (init
