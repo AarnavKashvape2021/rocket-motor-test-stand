@@ -29,9 +29,17 @@ from ..protocol_v3.frame import FrameError, decode_frame, encode_frame
 # Client-side timing that is not part of the wire contract.
 STAND_SILENCE_MS = 3500      # STATUS comes every 1 s; three missed in a row = link down
 QUIET_GRACE_MS = 3000        # extra wait past QUIET_MAX_MS before calling the link lost
+RECLAIM_MS = 2000            # at most one automatic re-claim attempt this often
 ZERO_NONCE = bytes(defs.NONCE_LEN)
 
 Listener = Callable[[str, dict], None]
+
+
+def _enum_name(enum, value: int, prefix: str) -> str:
+    try:
+        return enum(value).name
+    except ValueError:
+        return f"{prefix}_{value:#04x}"
 
 
 @dataclass
@@ -65,6 +73,7 @@ class StandClient:
         self.controller = False
         self.session_nonce: bytes | None = None
         self._pending_arm_nonce: bytes | None = None
+        self._last_claim_ms = -RECLAIM_MS
         self._arm_window_s = 60
         self._last_rx_ms = 0
         self._last_hb_ms = 0
@@ -127,6 +136,14 @@ class StandClient:
         self._set_state(f["state"])
         self._set_controller(bool(f["flags"] & (1 << defs.StatusFlag.YOU_ARE_CONTROLLER)))
         self._listener("status", f)
+        # Control can be lost without the connection closing (a blackout longer than the
+        # 1.5 s lease). Take it back once nobody else holds it; the stand has already
+        # aborted anything that was live. Found by the Monte Carlo runs.
+        free = not f["flags"] & (1 << defs.StatusFlag.CONTROLLER_PRESENT)
+        if (self.auto_claim and self.key is not None and not self.controller and free
+                and self._now() - self._last_claim_ms >= RECLAIM_MS
+                and not any(p.name in ("CLAIM_REQUEST", "CLAIM") for p in self._pending.values())):
+            self.claim()
 
     def _on_event(self, f: dict) -> None:
         code = f["code"]
@@ -149,7 +166,8 @@ class StandClient:
 
     def _on_ack(self, f: dict) -> None:
         p = self._pending.pop(f["acked_seq"], None)
-        name = p.name if p else defs.MsgType(f["acked_type"]).name
+        # Never trust the numbers to be known: a NAK for a garbage frame carries its raw type.
+        name = p.name if p else _enum_name(defs.MsgType, f["acked_type"], "TYPE")
         ok = f["result"] == defs.AckResult.OK
         if ok and name == "CLAIM":
             self._set_controller(True)
@@ -158,7 +176,8 @@ class StandClient:
         if ok and name == "RELEASE":
             self._set_controller(False)
         self._listener("ack", {"command": name, "seq": f["acked_seq"],
-                               "result": defs.AckResult(f["result"]).name, "detail": f["detail"]})
+                               "result": _enum_name(defs.AckResult, f["result"], "RESULT"),
+                               "detail": f["detail"]})
 
     def _on_init_step(self, f: dict) -> None:
         self._listener("init_step", f)
@@ -243,6 +262,7 @@ class StandClient:
     # -- commands (each returns the seq it used, or None when not connected) ---
 
     def claim(self) -> int | None:
+        self._last_claim_ms = self._now()
         return self._send("CLAIM_REQUEST")
 
     def release(self) -> int | None:

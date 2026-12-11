@@ -29,6 +29,13 @@ StandCore::StandCore(const Config& cfg, Hardware& hw, Outbox& out, const uint8_t
 
 bool StandCore::due(uint32_t deadline) const { return (int32_t)(now_ - deadline) >= 0; }
 
+// Files can be read whenever nothing is live: IDLE, POSTBURN, and FAULT (gates are LOW and
+// the capture is exactly what you want after a fault). Monte Carlo found captures stranded
+// on a faulted stand when FAULT was excluded.
+bool StandCore::filesAllowed() const {
+    return state_ == State::IDLE || state_ == State::POSTBURN || state_ == State::FAULT;
+}
+
 StandCore::Client* StandCore::client(uint8_t id) {
     if (id == 0 || id > MAX_CLIENTS || !clients_[id].connected) return nullptr;
     return &clients_[id];
@@ -179,10 +186,15 @@ void StandCore::receive(uint8_t id, const uint8_t* frame, size_t len) {
     if (c->haveRxSeq && v.seq != (uint16_t)(c->lastRxSeq + 1)) rxSeqGaps_++;
     c->haveRxSeq = true;
     c->lastRxSeq = v.seq;
-    if (controller_ == id || v.type == MsgType::HEARTBEAT) c->lastHbMs = now_;
     if (v.type == MsgType::HEARTBEAT) {
+        // Only a well-formed HEARTBEAT proves the link is alive. Anything else on the
+        // connection (a garbage frame that happens to pass the CRC, a forged command) does
+        // not hold an armed stand: found by the Monte Carlo runs (seed 35).
         HeartbeatMsg hb{};
-        if (decode(v.payload, v.len, hb)) c->echoMs = hb.client_ms;
+        if (decode(v.payload, v.len, hb)) {
+            c->echoMs = hb.client_ms;
+            c->lastHbMs = now_;
+        }
         return;
     }
     for (uint8_t i = 0; i < c->ackCount; i++) {            // a retry of something already done
@@ -248,13 +260,13 @@ StandCore::Result StandCore::dispatch(uint8_t id, uint8_t type, uint16_t seq, co
             return ok;
         case MsgType::FILE_LIST:
             if (n != 0) return badLen;
-            if (state_ != State::IDLE && state_ != State::POSTBURN) return badState;
+            if (!filesAllowed()) return badState;
             out_.fileList(id);
             return ok;
         case MsgType::FILE_READ: {
             FileReadMsg m{};
             if (!decode(p, n, m)) return badLen;
-            if (state_ != State::IDLE && state_ != State::POSTBURN) return badState;
+            if (!filesAllowed()) return badState;
             if (m.len == 0 || m.len > FILE_CHUNK_MAX) return badLen;
             out_.fileRead(id, seq, m.kind, m.number, m.offset, m.len);   // answered by FILE_CHUNK
             return {AckResult::OK, Reason::NONE, false};

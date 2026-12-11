@@ -163,6 +163,7 @@ private:
     void announceReady();
     uint32_t remainingMs();
     bool due(uint32_t deadline) const;
+    bool filesAllowed() const;
 
     Config cfg_;
     Hardware& hw_;

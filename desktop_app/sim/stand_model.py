@@ -187,9 +187,9 @@ class StandModel:
         if c.last_rx_seq is not None and frame.seq != ((c.last_rx_seq + 1) & 0xFFFF):
             self.rx_seq_gaps += 1
         c.last_rx_seq = frame.seq
-        if c.cid == self.controller or name == "HEARTBEAT":
-            c.last_hb_ms = self._now()
         if name == "HEARTBEAT":
+            # Only a well-formed HEARTBEAT proves the link is alive (see stand_core.cpp).
+            c.last_hb_ms = self._now()
             c.echo_ms = fields["client_ms"]
             return
         if frame.seq in c.acks:                       # a retry of something already done
@@ -340,8 +340,10 @@ class StandModel:
         self.unix_s = f["unix_s"]
         return OK
 
+    FILE_STATES = (S.IDLE, S.POSTBURN, S.FAULT)   # nothing live: files may be read
+
     def _cmd_file_list(self, c, seq, f, payload):
-        if self.state not in (S.IDLE, S.POSTBURN):
+        if self.state not in self.FILE_STATES:
             return A.BAD_STATE, R.NONE
         items = sorted(self.files.items())
         for i, ((kind, number), blob) in enumerate(items):
@@ -352,7 +354,7 @@ class StandModel:
         return OK
 
     def _cmd_file_read(self, c, seq, f, payload):
-        if self.state not in (S.IDLE, S.POSTBURN):
+        if self.state not in self.FILE_STATES:
             return A.BAD_STATE, R.NONE
         blob = self.files.get((f["kind"], f["number"]))
         if blob is None:
@@ -481,8 +483,9 @@ class StandModel:
         now = self._now()
         self._quiet_grace_until = now + defs.QUIET_RESUME_GRACE_MS
         self._broadcast_event(E.QUIET_END, now - self._quiet_start_ms)
-        if self._burst_open_ms:
+        if self._burst_open_ms and self.cfg.sd_ok:
             self._finish_burst()
+        self._burst_open_ms = 0
         self._next_status_ms = now
         for c in list(self.clients.values()):
             self._send(c, "STATUS", self._status(c))
@@ -551,8 +554,10 @@ class StandModel:
         elif st == S.POSTBURN and not self.quiet and now >= self._postburn_end_ms:
             self._set_state(S.IDLE)
             self._broadcast_event(E.POSTBURN_END, 0)
-        if self.quiet and ((self._close_burst_ms and now >= self._close_burst_ms)
-                           or now - self._quiet_start_ms >= cfg.quiet_max_ms):
+        # The burst closes (and quiet ends) only if the card is still working; a dead card
+        # leaves the stand quiet until the cap, as on the board.
+        closed = self._close_burst_ms and now >= self._close_burst_ms and cfg.sd_ok
+        if self.quiet and (closed or now - self._quiet_start_ms >= cfg.quiet_max_ms):
             self._close_burst_ms = 0
             self._end_quiet()
         self._check_lease(now)
