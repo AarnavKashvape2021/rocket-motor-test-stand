@@ -407,9 +407,16 @@ screens, clickable)
   replaces the tab bar and the toolbar.
 - Each screen has a title, a one-line explanation, and status pills at the top right:
   link quality (RSSI and round trip), "You are in control", and the stand state.
-- Cards: white, 16 px corners, a 1 px border and a faint shadow, on a light grey ground.
-  Each card has a title, a status chip (dot + word, never colour alone), one large
-  reading in a monospaced font, a one-line caption, and label/value rows.
+- **Dark theme** (user, 2026-12-11): a near-black sidebar (#15181C), a dark grey ground
+  (#1E2227) and lighter grey cards (#353B45, 1 px #454D58 border), light text (#ECEFF3).
+- **The ground follows the stand state** (user, 2026-12-11), as a flat tint that fades in
+  0.6 s (no fade with reduced motion): grey in IDLE, amber in ARMED and COUNTDOWN, red in
+  WARNING, FIRING and FAULT, blue in POSTBURN and while a capture downloads, green once a
+  capture is verified, desaturated grey with no link. Cards stay the same colour, so text
+  contrast never depends on the state. A setting turns the tint off.
+- Cards: 16 px corners and a faint shadow. Each card has a title, a status chip (dot +
+  word, never colour alone), one large reading in a monospaced font, a one-line caption,
+  and label/value rows.
 - Colours: green for OK, amber for "live or needs attention", red only for FIRE, ABORT and
   faults, blue for actions. Fonts: IBM Plex Sans for text and IBM Plex Mono for every
   number (OFL licence, bundled with the app and loaded with `QFontDatabase`).
@@ -443,7 +450,12 @@ screens, clickable)
   window the panel turns dark: "Firing · radio silent", the time until the stand reports
   back, and ABORT still available. Beside it: a Live checks card and a "What happens next"
   card.
-- **Calibration:** tare now; the known-mass wizard stays for later.
+- **Calibration:** a Current calibration card (N/count, where it is stored, difference
+  from theoretical, date, fit error, tare, Tare now, Use the theoretical scale) and a
+  Reading now card (grams and newtons, "Steady" chip). Below, the known-mass wizard:
+  unload and tare, add weighed masses (one row each with reading, fit and error), check
+  the fit (counts per gram, rms and worst error), then Save to the stand (SET_CALIB, IDLE
+  only).
 - **Results:** a transfer card (progress, then "received and verified", where it was
   saved); **Download firing data**; metric cards (class, impulse, peak, average, burn time,
   rise time); the thrust curve card; a Radio quiet check card (noise before T-0 vs during
@@ -454,8 +466,18 @@ screens, clickable)
 `.json`, decoded `.csv`, `.eng`, and an `events.log` of everything the link saw (init
 report, state changes, status snapshots from the minute before T-0, aborts, transfer).
 
-**Settings:** stand address; the control passphrase is turned into the key once and the
-key is kept in the user's app-config folder, never in the repo.
+**Settings** (cards, stored on the laptop):
+- Connection: stand address, Test link, link type (WiFi; Bluetooth later), connect on open.
+- Control key: the passphrase is turned into the key once and the key is kept in the
+  user's app-config folder, never in the repo; change passphrase, forget the key.
+- Captures and files: test folder, download each capture automatically, open Results on
+  arrival, also download the session CSV.
+- Firing and alerts: Esc/Space abort (always on, shown locked), countdown sounds, warn on a
+  weak link, hold-to-fire time.
+- Display: state-following background on/off, force units for display (N, kgf, lbf;
+  files stay in N).
+- Stand and debugging: firmware and session, raw frame log, Retry start-up checks and
+  Reboot (IDLE or FAULT only).
 
 ## 14. Suggested additions
 

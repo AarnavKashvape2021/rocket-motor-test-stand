@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-11-arrow-wireless-link-design.md` (sections 7, 10, 11). Background: `docs/superpowers/specs/2026-10-05-arrow-remote-link-design.md` section 6.
 
+**Status:** done 2026-12-11. 161 tests pass (baseline 110; the 3 DATA tests were replaced), generated files fresh, `arduino-cli compile --warnings all` clean (388,061 B flash, 25,352 B globals).
+
 **Phase map** (spec section 17): WL1 protocol (this plan) → WL2 stand simulator → WL3 desktop app → WL4 firmware → WL5 bench sign-off. Each later phase gets its own plan file when this one is merged into the branch.
 
 ## Global Constraints
@@ -43,7 +45,7 @@
 **Interfaces:**
 - Produces: `defs.State.{WAIT_LINK=5, INIT=6, WARNING=7}`, `defs.InitStep`, `defs.InitResult`, `defs.FileKind`, `defs.FilePurpose`, `defs.ContState`, `defs.MsgType.{INIT_STEP, FILE_INFO, FILE_CHUNK, RETRY_INIT, REBOOT, FILE_LIST, FILE_READ, SET_TIME}`, constants `STATUS_HZ=1`, `QUIET_MAX_MS`, `QUIET_RESUME_GRACE_MS`, `FILE_CHUNK_MAX`, `FILE_WINDOW`, `PRETRIGGER_MS`. The same names appear in the C++ `arrow::v3` namespace and the JS module.
 
-- [ ] **Step 1: Write the failing tests** in `tests/test_protocol_gen.py`
+- [x] **Step 1: Write the failing tests** in `tests/test_protocol_gen.py`
 
 Replace `assert defs.MESSAGES["DATA"]["tail"]["max"] == 253` in `test_defs_module_matches_spec` with the FILE_CHUNK line below, and fix the size sum in `test_every_message_fits_max_payload` to `size += gen_protocol.FIELD_SIZES[msg["tail"]["kind"]] * msg["tail"]["max"]`. Add:
 
@@ -74,12 +76,12 @@ def test_wireless_link_messages():
     assert {"state", "capture_s", "pretrigger_ms", "quiet_max_ms"} <= set(hello)
 ```
 
-- [ ] **Step 2: Run to verify they fail**
+- [x] **Step 2: Run to verify they fail**
 
 Run: `python -m pytest tests/test_protocol_gen.py -q`
 Expected: FAIL (`STATUS_HZ == 10`, `DATA` still present).
 
-- [ ] **Step 3: Edit `protocol/protocol_v3.json`**
+- [x] **Step 3: Edit `protocol/protocol_v3.json`**
 
 Constants: `STATUS_HZ` → 1; delete `DATA_PACKETS_HZ`, `TELEMETRY_RATE_HZ`, `DATA_SAMPLES_PER_PACKET`; add `"QUIET_MAX_MS": 20000, "QUIET_RESUME_GRACE_MS": 5000, "FILE_CHUNK_MAX": 1015, "FILE_WINDOW": 8, "PRETRIGGER_MS": 2000`.
 
@@ -143,14 +145,14 @@ Messages: delete `DATA`. Replace `HELLO` and `STATUS` fields, and add the new me
 
 Field meanings: `lc_*` are untared raw counts over the last second, `lc_n` the samples behind them; `rssi_neg_dbm` is the controller's RSSI as a positive number (62 means -62 dBm, 0 means unknown); `cont_state` packs J9 in bits 0-1 and J10 in bits 2-3 (`ContState` values); `crc32` 0 means "not known". Resulting sizes: HELLO 43, STATUS 95, FILE_CHUNK fixed 9 (+1015 = 1024 at max).
 
-- [ ] **Step 4: Regenerate and run**
+- [x] **Step 4: Regenerate and run**
 
 Run: `python tools/gen_protocol.py` then `python -m pytest tests/test_protocol_gen.py -q`
 Expected: PASS. If `validate()` rejects the u8 tail, fix it to size tails with `FIELD_SIZES[tail["kind"]]` (it already does; the 4-byte assumption is only in the test).
 
 Other suites fail until Task 2 regenerates the vectors (`gen_vectors.py` still builds a DATA frame). That is expected here.
 
-- [ ] **Step 5: Do not commit yet.** Task 1 and Task 2 land as one commit at the end of Task 2, so no commit on the branch has a red suite. A reviewer can still check Task 1 on its own: the diff of `protocol_v3.json` and the generated files, plus `tests/test_protocol_gen.py` passing.
+- [x] **Step 5: Do not commit yet.** Task 1 and Task 2 land as one commit at the end of Task 2, so no commit on the branch has a red suite. A reviewer can still check Task 1 on its own: the diff of `protocol_v3.json` and the generated files, plus `tests/test_protocol_gen.py` passing.
 
 ### Task 2: Samples, codec tests and golden vectors
 
@@ -162,7 +164,7 @@ Other suites fail until Task 2 regenerates the vectors (`gen_vectors.py` still b
 - Consumes: Task 1's `defs.MESSAGES["FILE_CHUNK"]`.
 - Produces: `protocol_samples.file_chunk_max_fields() -> dict` (a FILE_CHUNK with `n = 1015`, payload exactly `MAX_PAYLOAD`), replacing `data_max_fields()`.
 
-- [ ] **Step 1: Write the failing tests** in `tests/test_protocol_codec.py`
+- [x] **Step 1: Write the failing tests** in `tests/test_protocol_codec.py`
 
 Delete the three `test_data_*` tests and the `data_max_fields` import. In `test_fixed_sizes_match_spec` change the sizes to `STATUS == 95` and `HELLO == 43`. Add:
 
@@ -192,25 +194,25 @@ def test_file_chunk_wrong_length_rejected():
         assert exc.value.reason == "length"
 ```
 
-- [ ] **Step 2: Run to verify they fail**
+- [x] **Step 2: Run to verify they fail**
 
 Run: `python -m pytest tests/test_protocol_codec.py -q`
 Expected: FAIL with `ImportError: cannot import name 'file_chunk_max_fields'`.
 
-- [ ] **Step 3: Implement `file_chunk_max_fields() -> dict` in `tests/protocol_samples.py`**
+- [x] **Step 3: Implement `file_chunk_max_fields() -> dict` in `tests/protocol_samples.py`**
 
 Values: `kind=0, number=55, offset=1_000_000, n=1015, data=[(j * 7 + 3) & 0xFF for j in range(1015)]`. Note `TAIL_SAMPLE` holds signed 32-bit values; `sample_fields()` must give a u8 tail values that fit, so make it pick `[0, 1, 127, 128, 254, 255]` when the tail kind is `u8` and keep `TAIL_SAMPLE` for `i32`.
 
-- [ ] **Step 4: Point the vectors at FILE_CHUNK**
+- [x] **Step 4: Point the vectors at FILE_CHUNK**
 
 In `tests/vectors/gen_vectors.py` replace `frames.append(_frame_vector("DATA", 4242, S.data_max_fields()))` with `frames.append(_frame_vector("FILE_CHUNK", 4242, S.file_chunk_max_fields()))`. If any reject vector is built from DATA, rebuild it from FILE_CHUNK with the same intent (count field one larger than the bytes present). Then run `python tests/vectors/gen_vectors.py`.
 
-- [ ] **Step 5: Run the whole suite**
+- [x] **Step 5: Run the whole suite**
 
 Run: `python -m pytest -q`
 Expected: all pass, including `test_firmware_protocol_host` (g++) and `test_web_js` (node). `test_coverage_includes_every_type_seq_wrap_and_max_payload` passes unchanged because FILE_CHUNK at n = 1015 is exactly 1024 bytes. If the C++ host test fails to compile, the generated `check` function for a u8 tail is the likely cause: fix it in `tools/gen_protocol.py` / `gen_vectors.py`, not in the generated header.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 Tasks 1 and 2 together:
 
@@ -242,7 +244,7 @@ git commit -m "feat(protocol): 1 Hz STATUS, init/quiet/file messages for the wir
   - `constexpr uint8_t initBit(uint8_t step)`.
   - No `<regex>`, no `std::string`: a hand-written prefix/digits/suffix check (the firmware build uses it too).
 
-- [ ] **Step 1: Add the shared cases to `gen_vectors.py`**
+- [x] **Step 1: Add the shared cases to `gen_vectors.py`**
 
 A `fields` section in the JSON with:
 - `file_names`: `[name, ok, kind, number]` rows. Valid: `BURST_0055.bin` (0, 55), `BURST_0055.json` (1, 55), `ARROW_0001.csv` (2, 1), `BURST_10000.bin` (0, 10000), `ARROW_65535.csv` (2, 65535). Invalid: `ARROW_65536.csv`, `BURST_123456.bin`, `BURST_001.bin`, `burst_0055.bin`, `BURST_0055.BIN`, `../BURST_0055.bin`, `/BURST_0055.bin`, `BURST_0055.bin.bak`, `BURST_0055.csv`, `ARROW_0055.json`, `BURST_00a5.bin`, `""`.
@@ -250,7 +252,7 @@ A `fields` section in the JSON with:
 
 Render them into `tests/firmware_host/vectors_fields.h` as two arrays in namespace `fv`, following `render_cpp_frames`. Run `python tests/vectors/gen_vectors.py`.
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 `tests/test_protocol_fields.py`:
 
@@ -294,19 +296,19 @@ def test_init_bit_and_force():
 
 `tests/firmware_host/test_fields.cpp`: `void runFieldTests()` loops over both `fv` arrays and checks `parseFileName`, `fileName` (round trip on valid rows, return 0 for number 65536 and for `cap` one byte short), `packContState`/`unpackContState`, and `initBit`, using the `CHECK` macro from `test_util.h`.
 
-- [ ] **Step 3: Run to verify they fail**
+- [x] **Step 3: Run to verify they fail**
 
 Run: `python -m pytest tests/test_protocol_fields.py tests/test_firmware_host.py -q`
 Expected: FAIL (`ModuleNotFoundError: core.protocol_v3.fields`; g++ cannot find `fields.h`).
 
-- [ ] **Step 4: Implement `fields.py`, `fields.h` and `fields.cpp`** with the signatures above.
+- [x] **Step 4: Implement `fields.py`, `fields.h` and `fields.cpp`** with the signatures above.
 
-- [ ] **Step 5: Run the whole suite**
+- [x] **Step 5: Run the whole suite**
 
 Run: `python -m pytest -q`
 Expected: all pass.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add desktop_app/core/protocol_v3/fields.py esp32_firmware/src/protocol/fields.h esp32_firmware/src/protocol/fields.cpp tests/
@@ -318,22 +320,22 @@ git commit -m "feat(protocol): shared file-name, continuity and init-mask helper
 **Files:**
 - Modify: none expected. This task proves the firmware sketch still builds with the regenerated header and the new `fields.cpp` in `src/protocol/`.
 
-- [ ] **Step 1: Freshness checks**
+- [x] **Step 1: Freshness checks**
 
 Run: `python tools/gen_protocol.py --check` and `python tests/vectors/gen_vectors.py --check`
 Expected: both exit 0.
 
-- [ ] **Step 2: Build the firmware**
+- [x] **Step 2: Build the firmware**
 
 Run: `arduino-cli compile --fqbn esp32:esp32:esp32doit-devkit-v1 esp32_firmware`
 Expected: success, no new warnings from `src/protocol/`. The sketch does not call the protocol code yet, so the binary size should not change by more than a few hundred bytes.
 
-- [ ] **Step 3: Full suite and record**
+- [x] **Step 3: Full suite and record**
 
 Run: `python -m pytest -q`
 Expected: `110 passed` minus the 3 deleted DATA tests plus the new ones, all passing. Put the before/after counts in the commit message of the last commit or the PR comment.
 
-- [ ] **Step 4: Push**
+- [x] **Step 4: Push**
 
 ```bash
 git push origin feat/wireless-link
