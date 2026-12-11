@@ -21,12 +21,14 @@ constexpr uint32_t HEARTBEAT_MS = 200;
 constexpr uint32_t LINK_TIMEOUT_MS = 1500;
 constexpr uint32_t ACK_TIMEOUT_MS = 300;
 constexpr uint32_t ACK_RETRIES = 3;
-constexpr uint32_t STATUS_HZ = 10;
-constexpr uint32_t DATA_PACKETS_HZ = 20;
-constexpr uint32_t TELEMETRY_RATE_HZ = 1200;
-constexpr uint32_t DATA_SAMPLES_PER_PACKET = 60;
+constexpr uint32_t STATUS_HZ = 1;
 constexpr uint32_t ARM_NONCE_TTL_MS = 10000;
 constexpr uint32_t MAX_CLIENTS = 3;
+constexpr uint32_t QUIET_MAX_MS = 20000;
+constexpr uint32_t QUIET_RESUME_GRACE_MS = 5000;
+constexpr uint32_t FILE_CHUNK_MAX = 1015;
+constexpr uint32_t FILE_WINDOW = 8;
+constexpr uint32_t PRETRIGGER_MS = 2000;
 constexpr char KDF_SALT[] = "ARROW-psk-v3";
 
 namespace State {
@@ -36,6 +38,9 @@ enum Value : uint8_t {
     COUNTDOWN = 2,
     FIRING = 3,
     POSTBURN = 4,
+    WAIT_LINK = 5,
+    INIT = 6,
+    WARNING = 7,
     FAULT = 255,
 };
 }  // namespace State
@@ -48,9 +53,12 @@ enum Value : uint8_t {
     BURST_WRITING = 3,
     YOU_ARE_CONTROLLER = 4,
     CONTROLLER_PRESENT = 5,
-    DOWNLOAD_ACTIVE = 6,
+    TRANSFER_ACTIVE = 6,
     FAULT = 7,
     PYRO_LOW_WARN = 8,
+    QUIET = 9,
+    BATTERY_LOW = 10,
+    READY_TO_ARM = 11,
 };
 }  // namespace StatusFlag
 
@@ -79,8 +87,15 @@ enum Value : uint8_t {
     CLIENT_ABORT = 6,
     ADC_FAULT = 7,
     NONCE_EXPIRED = 8,
-    DOWNLOAD_ACTIVE = 9,
+    TRANSFER_ACTIVE = 9,
     SELFTEST_FAIL = 10,
+    SD_FAIL = 11,
+    NO_CONTINUITY = 12,
+    CONTINUITY_LOST = 13,
+    INIT_FAIL = 14,
+    CUTOFF_TIMER = 15,
+    NOT_READY = 16,
+    SERIAL_INPUT = 17,
 };
 }  // namespace Reason
 
@@ -99,8 +114,58 @@ enum Value : uint8_t {
     KEY_ON = 11,
     KEY_OFF = 12,
     CONTROLLER_CHANGED = 13,
+    QUIET_START = 14,
+    QUIET_END = 15,
+    INIT_DONE = 16,
+    CONTINUITY_CHANGED = 17,
+    TRANSFER_DONE = 18,
 };
 }  // namespace Event
+
+namespace InitStep {
+enum Value : uint8_t {
+    SD = 1,
+    ADC_ID = 2,
+    SYOCAL = 3,
+    TARE = 4,
+    REGISTERS = 5,
+    ADC_RATE = 6,
+    SENSE = 7,
+};
+}  // namespace InitStep
+
+namespace InitResult {
+enum Value : uint8_t {
+    RUNNING = 0,
+    PASS = 1,
+    FAIL = 2,
+    INFO = 3,
+};
+}  // namespace InitResult
+
+namespace FileKind {
+enum Value : uint8_t {
+    BURST_BIN = 0,
+    BURST_JSON = 1,
+    SESSION_CSV = 2,
+};
+}  // namespace FileKind
+
+namespace FilePurpose {
+enum Value : uint8_t {
+    LISTING = 0,
+    READY = 1,
+};
+}  // namespace FilePurpose
+
+namespace ContState {
+enum Value : uint8_t {
+    UNKNOWN = 0,
+    GOOD = 1,
+    OPEN = 2,
+    SHORT = 3,
+};
+}  // namespace ContState
 
 namespace NoncePurpose {
 enum Value : uint8_t {
@@ -120,10 +185,12 @@ namespace MsgType {
 enum Value : uint8_t {
     HELLO = 1,
     STATUS = 2,
-    DATA = 3,
     EVENT = 4,
     NONCE = 5,
     ACK = 6,
+    INIT_STEP = 7,
+    FILE_INFO = 8,
+    FILE_CHUNK = 9,
     HEARTBEAT = 64,
     CLAIM_REQUEST = 65,
     CLAIM = 66,
@@ -135,6 +202,11 @@ enum Value : uint8_t {
     TARE = 72,
     SET_CALIB = 73,
     GET_STATUS = 74,
+    RETRY_INIT = 75,
+    REBOOT = 76,
+    FILE_LIST = 77,
+    FILE_READ = 78,
+    SET_TIME = 79,
 };
 }  // namespace MsgType
 
@@ -156,152 +228,195 @@ inline float getF32(const uint8_t* p) { uint32_t u = get32(p); float f; std::mem
 static_assert(sizeof(float) == 4, "f32 must be IEEE-754 single precision");
 
 // HELLO = 0x01 (stand -> client)
-constexpr size_t HELLO_FIXED_LEN = 38;
+constexpr size_t HELLO_FIXED_LEN = 43;
 struct HelloMsg {
     uint8_t proto;
     uint32_t fw_build;
     uint8_t mac[6];
     uint8_t client_id;
     uint8_t role;
+    uint8_t state;
     uint32_t sample_rate;
-    uint16_t telem_rate;
     uint16_t countdown_s;
     uint16_t warn_s;
     uint16_t arm_window_s;
     uint16_t pulse_ms;
+    uint16_t capture_s;
+    uint16_t pretrigger_ms;
     uint16_t postburn_s;
+    uint16_t quiet_max_ms;
     int32_t cal_offset;
     float cal_scale;
     uint8_t max_clients;
 };
 inline size_t encode(const HelloMsg& m, uint8_t* out, size_t cap) {
-    const size_t need = 38;
+    const size_t need = 43;
     if (cap < need) return 0;
     put8(out + 0, m.proto);
     put32(out + 1, m.fw_build);
     std::memcpy(out + 5, m.mac, 6);
     put8(out + 11, m.client_id);
     put8(out + 12, m.role);
-    put32(out + 13, m.sample_rate);
-    put16(out + 17, m.telem_rate);
-    put16(out + 19, m.countdown_s);
-    put16(out + 21, m.warn_s);
-    put16(out + 23, m.arm_window_s);
-    put16(out + 25, m.pulse_ms);
-    put16(out + 27, m.postburn_s);
-    putI32(out + 29, m.cal_offset);
-    putF32(out + 33, m.cal_scale);
-    put8(out + 37, m.max_clients);
+    put8(out + 13, m.state);
+    put32(out + 14, m.sample_rate);
+    put16(out + 18, m.countdown_s);
+    put16(out + 20, m.warn_s);
+    put16(out + 22, m.arm_window_s);
+    put16(out + 24, m.pulse_ms);
+    put16(out + 26, m.capture_s);
+    put16(out + 28, m.pretrigger_ms);
+    put16(out + 30, m.postburn_s);
+    put16(out + 32, m.quiet_max_ms);
+    putI32(out + 34, m.cal_offset);
+    putF32(out + 38, m.cal_scale);
+    put8(out + 42, m.max_clients);
     return need;
 }
 inline bool decode(const uint8_t* p, size_t len, HelloMsg& m) {
-    if (len != 38) return false;
+    if (len != 43) return false;
     m.proto = get8(p + 0);
     m.fw_build = get32(p + 1);
     std::memcpy(m.mac, p + 5, 6);
     m.client_id = get8(p + 11);
     m.role = get8(p + 12);
-    m.sample_rate = get32(p + 13);
-    m.telem_rate = get16(p + 17);
-    m.countdown_s = get16(p + 19);
-    m.warn_s = get16(p + 21);
-    m.arm_window_s = get16(p + 23);
-    m.pulse_ms = get16(p + 25);
-    m.postburn_s = get16(p + 27);
-    m.cal_offset = getI32(p + 29);
-    m.cal_scale = getF32(p + 33);
-    m.max_clients = get8(p + 37);
+    m.state = get8(p + 13);
+    m.sample_rate = get32(p + 14);
+    m.countdown_s = get16(p + 18);
+    m.warn_s = get16(p + 20);
+    m.arm_window_s = get16(p + 22);
+    m.pulse_ms = get16(p + 24);
+    m.capture_s = get16(p + 26);
+    m.pretrigger_ms = get16(p + 28);
+    m.postburn_s = get16(p + 30);
+    m.quiet_max_ms = get16(p + 32);
+    m.cal_offset = getI32(p + 34);
+    m.cal_scale = getF32(p + 38);
+    m.max_clients = get8(p + 42);
     return true;
 }
 
 // STATUS = 0x02 (stand -> client)
-constexpr size_t STATUS_FIXED_LEN = 46;
+constexpr size_t STATUS_FIXED_LEN = 95;
 struct StatusMsg {
     uint32_t uptime_ms;
     uint8_t state;
     uint16_t flags;
     uint32_t state_remaining_ms;
-    uint16_t pyro_bus_mv;
-    uint32_t adc_sps;
-    uint32_t adc_chk_errs;
+    uint8_t fault_reason;
+    uint8_t last_abort_reason;
+    uint8_t init_pass_mask;
+    uint8_t init_fail_mask;
+    uint16_t lc_n;
+    int32_t lc_mean;
+    int32_t lc_min;
+    int32_t lc_max;
+    int32_t tare_offset;
+    float cal_scale;
+    uint16_t adc_sps;
     uint32_t drdy_miss;
-    uint32_t ring_drops;
     uint32_t pga_alm;
     uint32_t ref_alm;
+    uint16_t adc_resets;
+    uint32_t sd_free_mb;
+    uint16_t sd_write_errs;
+    uint32_t ring_drops;
+    uint8_t ring_depth;
+    uint16_t sd_max_stall_ms;
+    uint16_t burst_number;
+    uint16_t pyro_bus_mv;
+    uint16_t battery_mv;
+    uint8_t cont_state;
+    uint16_t cont1_mv;
+    uint16_t cont2_mv;
+    uint8_t rssi_neg_dbm;
+    uint8_t clients;
     uint16_t rx_crc_errs;
     uint16_t rx_seq_gaps;
-    uint8_t last_abort_reason;
     uint32_t echo_client_ms;
+    uint32_t heap_free;
+    uint32_t heap_min;
 };
 inline size_t encode(const StatusMsg& m, uint8_t* out, size_t cap) {
-    const size_t need = 46;
+    const size_t need = 95;
     if (cap < need) return 0;
     put32(out + 0, m.uptime_ms);
     put8(out + 4, m.state);
     put16(out + 5, m.flags);
     put32(out + 7, m.state_remaining_ms);
-    put16(out + 11, m.pyro_bus_mv);
-    put32(out + 13, m.adc_sps);
-    put32(out + 17, m.adc_chk_errs);
-    put32(out + 21, m.drdy_miss);
-    put32(out + 25, m.ring_drops);
-    put32(out + 29, m.pga_alm);
-    put32(out + 33, m.ref_alm);
-    put16(out + 37, m.rx_crc_errs);
-    put16(out + 39, m.rx_seq_gaps);
-    put8(out + 41, m.last_abort_reason);
-    put32(out + 42, m.echo_client_ms);
+    put8(out + 11, m.fault_reason);
+    put8(out + 12, m.last_abort_reason);
+    put8(out + 13, m.init_pass_mask);
+    put8(out + 14, m.init_fail_mask);
+    put16(out + 15, m.lc_n);
+    putI32(out + 17, m.lc_mean);
+    putI32(out + 21, m.lc_min);
+    putI32(out + 25, m.lc_max);
+    putI32(out + 29, m.tare_offset);
+    putF32(out + 33, m.cal_scale);
+    put16(out + 37, m.adc_sps);
+    put32(out + 39, m.drdy_miss);
+    put32(out + 43, m.pga_alm);
+    put32(out + 47, m.ref_alm);
+    put16(out + 51, m.adc_resets);
+    put32(out + 53, m.sd_free_mb);
+    put16(out + 57, m.sd_write_errs);
+    put32(out + 59, m.ring_drops);
+    put8(out + 63, m.ring_depth);
+    put16(out + 64, m.sd_max_stall_ms);
+    put16(out + 66, m.burst_number);
+    put16(out + 68, m.pyro_bus_mv);
+    put16(out + 70, m.battery_mv);
+    put8(out + 72, m.cont_state);
+    put16(out + 73, m.cont1_mv);
+    put16(out + 75, m.cont2_mv);
+    put8(out + 77, m.rssi_neg_dbm);
+    put8(out + 78, m.clients);
+    put16(out + 79, m.rx_crc_errs);
+    put16(out + 81, m.rx_seq_gaps);
+    put32(out + 83, m.echo_client_ms);
+    put32(out + 87, m.heap_free);
+    put32(out + 91, m.heap_min);
     return need;
 }
 inline bool decode(const uint8_t* p, size_t len, StatusMsg& m) {
-    if (len != 46) return false;
+    if (len != 95) return false;
     m.uptime_ms = get32(p + 0);
     m.state = get8(p + 4);
     m.flags = get16(p + 5);
     m.state_remaining_ms = get32(p + 7);
-    m.pyro_bus_mv = get16(p + 11);
-    m.adc_sps = get32(p + 13);
-    m.adc_chk_errs = get32(p + 17);
-    m.drdy_miss = get32(p + 21);
-    m.ring_drops = get32(p + 25);
-    m.pga_alm = get32(p + 29);
-    m.ref_alm = get32(p + 33);
-    m.rx_crc_errs = get16(p + 37);
-    m.rx_seq_gaps = get16(p + 39);
-    m.last_abort_reason = get8(p + 41);
-    m.echo_client_ms = get32(p + 42);
-    return true;
-}
-
-// DATA = 0x03 (stand -> client)
-constexpr size_t DATA_FIXED_LEN = 12;
-constexpr size_t DATA_MAX_MEAN_RAW = 253;
-struct DataMsg {
-    uint32_t first_t_us;
-    uint32_t sample_index;
-    uint16_t decim;
-    uint16_t n;
-    int32_t mean_raw[253];
-};
-inline size_t encode(const DataMsg& m, uint8_t* out, size_t cap) {
-    if (m.n > 253) return 0;
-    const size_t need = 12 + (size_t)m.n * 4;
-    if (cap < need) return 0;
-    put32(out + 0, m.first_t_us);
-    put32(out + 4, m.sample_index);
-    put16(out + 8, m.decim);
-    put16(out + 10, m.n);
-    for (size_t i = 0; i < m.n; ++i) putI32(out + 12 + i * 4, m.mean_raw[i]);
-    return need;
-}
-inline bool decode(const uint8_t* p, size_t len, DataMsg& m) {
-    if (len < 12) return false;
-    m.first_t_us = get32(p + 0);
-    m.sample_index = get32(p + 4);
-    m.decim = get16(p + 8);
-    m.n = get16(p + 10);
-    if (m.n > 253 || len != 12 + (size_t)m.n * 4) return false;
-    for (size_t i = 0; i < m.n; ++i) m.mean_raw[i] = getI32(p + 12 + i * 4);
+    m.fault_reason = get8(p + 11);
+    m.last_abort_reason = get8(p + 12);
+    m.init_pass_mask = get8(p + 13);
+    m.init_fail_mask = get8(p + 14);
+    m.lc_n = get16(p + 15);
+    m.lc_mean = getI32(p + 17);
+    m.lc_min = getI32(p + 21);
+    m.lc_max = getI32(p + 25);
+    m.tare_offset = getI32(p + 29);
+    m.cal_scale = getF32(p + 33);
+    m.adc_sps = get16(p + 37);
+    m.drdy_miss = get32(p + 39);
+    m.pga_alm = get32(p + 43);
+    m.ref_alm = get32(p + 47);
+    m.adc_resets = get16(p + 51);
+    m.sd_free_mb = get32(p + 53);
+    m.sd_write_errs = get16(p + 57);
+    m.ring_drops = get32(p + 59);
+    m.ring_depth = get8(p + 63);
+    m.sd_max_stall_ms = get16(p + 64);
+    m.burst_number = get16(p + 66);
+    m.pyro_bus_mv = get16(p + 68);
+    m.battery_mv = get16(p + 70);
+    m.cont_state = get8(p + 72);
+    m.cont1_mv = get16(p + 73);
+    m.cont2_mv = get16(p + 75);
+    m.rssi_neg_dbm = get8(p + 77);
+    m.clients = get8(p + 78);
+    m.rx_crc_errs = get16(p + 79);
+    m.rx_seq_gaps = get16(p + 81);
+    m.echo_client_ms = get32(p + 83);
+    m.heap_free = get32(p + 87);
+    m.heap_min = get32(p + 91);
     return true;
 }
 
@@ -374,6 +489,99 @@ inline bool decode(const uint8_t* p, size_t len, AckMsg& m) {
     m.acked_type = get8(p + 2);
     m.result = get8(p + 3);
     m.detail = get8(p + 4);
+    return true;
+}
+
+// INIT_STEP = 0x07 (stand -> client)
+constexpr size_t INIT_STEP_FIXED_LEN = 10;
+struct InitStepMsg {
+    uint8_t step;
+    uint8_t result;
+    int32_t value;
+    int32_t value2;
+};
+inline size_t encode(const InitStepMsg& m, uint8_t* out, size_t cap) {
+    const size_t need = 10;
+    if (cap < need) return 0;
+    put8(out + 0, m.step);
+    put8(out + 1, m.result);
+    putI32(out + 2, m.value);
+    putI32(out + 6, m.value2);
+    return need;
+}
+inline bool decode(const uint8_t* p, size_t len, InitStepMsg& m) {
+    if (len != 10) return false;
+    m.step = get8(p + 0);
+    m.result = get8(p + 1);
+    m.value = getI32(p + 2);
+    m.value2 = getI32(p + 6);
+    return true;
+}
+
+// FILE_INFO = 0x08 (stand -> client)
+constexpr size_t FILE_INFO_FIXED_LEN = 16;
+struct FileInfoMsg {
+    uint8_t kind;
+    uint16_t number;
+    uint32_t size;
+    uint32_t crc32;
+    uint8_t purpose;
+    uint16_t index;
+    uint16_t total;
+};
+inline size_t encode(const FileInfoMsg& m, uint8_t* out, size_t cap) {
+    const size_t need = 16;
+    if (cap < need) return 0;
+    put8(out + 0, m.kind);
+    put16(out + 1, m.number);
+    put32(out + 3, m.size);
+    put32(out + 7, m.crc32);
+    put8(out + 11, m.purpose);
+    put16(out + 12, m.index);
+    put16(out + 14, m.total);
+    return need;
+}
+inline bool decode(const uint8_t* p, size_t len, FileInfoMsg& m) {
+    if (len != 16) return false;
+    m.kind = get8(p + 0);
+    m.number = get16(p + 1);
+    m.size = get32(p + 3);
+    m.crc32 = get32(p + 7);
+    m.purpose = get8(p + 11);
+    m.index = get16(p + 12);
+    m.total = get16(p + 14);
+    return true;
+}
+
+// FILE_CHUNK = 0x09 (stand -> client)
+constexpr size_t FILE_CHUNK_FIXED_LEN = 9;
+constexpr size_t FILE_CHUNK_MAX_DATA = 1015;
+struct FileChunkMsg {
+    uint8_t kind;
+    uint16_t number;
+    uint32_t offset;
+    uint16_t n;
+    uint8_t data[1015];
+};
+inline size_t encode(const FileChunkMsg& m, uint8_t* out, size_t cap) {
+    if (m.n > 1015) return 0;
+    const size_t need = 9 + (size_t)m.n * 1;
+    if (cap < need) return 0;
+    put8(out + 0, m.kind);
+    put16(out + 1, m.number);
+    put32(out + 3, m.offset);
+    put16(out + 7, m.n);
+    for (size_t i = 0; i < m.n; ++i) put8(out + 9 + i * 1, m.data[i]);
+    return need;
+}
+inline bool decode(const uint8_t* p, size_t len, FileChunkMsg& m) {
+    if (len < 9) return false;
+    m.kind = get8(p + 0);
+    m.number = get16(p + 1);
+    m.offset = get32(p + 3);
+    m.n = get16(p + 7);
+    if (m.n > 1015 || len != 9 + (size_t)m.n * 1) return false;
+    for (size_t i = 0; i < m.n; ++i) m.data[i] = get8(p + 9 + i * 1);
     return true;
 }
 
@@ -557,6 +765,91 @@ inline size_t encode(const GetStatusMsg& m, uint8_t* out, size_t cap) {
 inline bool decode(const uint8_t* p, size_t len, GetStatusMsg& m) {
     (void)p; (void)m;
     return len == 0;
+}
+
+// RETRY_INIT = 0x4B (client -> stand)
+constexpr size_t RETRY_INIT_FIXED_LEN = 0;
+struct RetryInitMsg {
+};
+inline size_t encode(const RetryInitMsg& m, uint8_t* out, size_t cap) {
+    (void)m; (void)out; (void)cap;
+    return 0;
+}
+inline bool decode(const uint8_t* p, size_t len, RetryInitMsg& m) {
+    (void)p; (void)m;
+    return len == 0;
+}
+
+// REBOOT = 0x4C (client -> stand)
+constexpr size_t REBOOT_FIXED_LEN = 0;
+struct RebootMsg {
+};
+inline size_t encode(const RebootMsg& m, uint8_t* out, size_t cap) {
+    (void)m; (void)out; (void)cap;
+    return 0;
+}
+inline bool decode(const uint8_t* p, size_t len, RebootMsg& m) {
+    (void)p; (void)m;
+    return len == 0;
+}
+
+// FILE_LIST = 0x4D (client -> stand)
+constexpr size_t FILE_LIST_FIXED_LEN = 0;
+struct FileListMsg {
+};
+inline size_t encode(const FileListMsg& m, uint8_t* out, size_t cap) {
+    (void)m; (void)out; (void)cap;
+    return 0;
+}
+inline bool decode(const uint8_t* p, size_t len, FileListMsg& m) {
+    (void)p; (void)m;
+    return len == 0;
+}
+
+// FILE_READ = 0x4E (client -> stand)
+constexpr size_t FILE_READ_FIXED_LEN = 9;
+struct FileReadMsg {
+    uint8_t kind;
+    uint16_t number;
+    uint32_t offset;
+    uint16_t len;
+};
+inline size_t encode(const FileReadMsg& m, uint8_t* out, size_t cap) {
+    const size_t need = 9;
+    if (cap < need) return 0;
+    put8(out + 0, m.kind);
+    put16(out + 1, m.number);
+    put32(out + 3, m.offset);
+    put16(out + 7, m.len);
+    return need;
+}
+inline bool decode(const uint8_t* p, size_t len, FileReadMsg& m) {
+    if (len != 9) return false;
+    m.kind = get8(p + 0);
+    m.number = get16(p + 1);
+    m.offset = get32(p + 3);
+    m.len = get16(p + 7);
+    return true;
+}
+
+// SET_TIME = 0x4F (client -> stand)
+constexpr size_t SET_TIME_FIXED_LEN = 6;
+struct SetTimeMsg {
+    uint32_t unix_s;
+    uint16_t ms;
+};
+inline size_t encode(const SetTimeMsg& m, uint8_t* out, size_t cap) {
+    const size_t need = 6;
+    if (cap < need) return 0;
+    put32(out + 0, m.unix_s);
+    put16(out + 4, m.ms);
+    return need;
+}
+inline bool decode(const uint8_t* p, size_t len, SetTimeMsg& m) {
+    if (len != 6) return false;
+    m.unix_s = get32(p + 0);
+    m.ms = get16(p + 4);
+    return true;
 }
 
 }  // namespace v3

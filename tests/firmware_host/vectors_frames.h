@@ -17,16 +17,19 @@ static bool check0(const uint8_t* p, size_t len) {
     ok = ok && std::memcmp(m.mac, e_mac, sizeof e_mac) == 0;
     ok = ok && m.client_id == 235u;
     ok = ok && m.role == 16u;
-    ok = ok && m.sample_rate == 1070406891u;
-    ok = ok && m.telem_rate == 20594u;
+    ok = ok && m.state == 53u;
+    ok = ok && m.sample_rate == 3724842652u;
     ok = ok && m.countdown_s == 24693u;
     ok = ok && m.warn_s == 28792u;
     ok = ok && m.arm_window_s == 32891u;
     ok = ok && m.pulse_ms == 36990u;
-    ok = ok && m.postburn_s == 41089u;
-    ok = ok && m.cal_offset == (int32_t)(-43000140);
-    ok = ok && m.cal_scale == 5.625f;
-    ok = ok && m.max_clients == 130u;
+    ok = ok && m.capture_s == 41089u;
+    ok = ok && m.pretrigger_ms == 45188u;
+    ok = ok && m.postburn_s == 49287u;
+    ok = ok && m.quiet_max_ms == 53386u;
+    ok = ok && m.cal_offset == (int32_t)(-46000149);
+    ok = ok && m.cal_scale == 6.0f;
+    ok = ok && m.max_clients == 241u;
     static uint8_t buf[1024];
     const size_t n = arrow::v3::encode(m, buf, sizeof buf);
     ok = ok && n == len && (len == 0 || std::memcmp(buf, p, len) == 0);
@@ -40,38 +43,45 @@ static bool check1(const uint8_t* p, size_t len) {
     ok = ok && m.state == 28u;
     ok = ok && m.flags == 195u;
     ok = ok && m.state_remaining_ms == 739632632u;
-    ok = ok && m.pyro_bus_mv == 8393u;
-    ok = ok && m.adc_sps == 1753536858u;
-    ok = ok && m.adc_chk_errs == 113005323u;
-    ok = ok && m.drdy_miss == 2767441084u;
-    ok = ok && m.ring_drops == 1126909549u;
-    ok = ok && m.pga_alm == 3781345310u;
-    ok = ok && m.ref_alm == 2140813775u;
-    ok = ok && m.rx_crc_errs == 37086u;
-    ok = ok && m.rx_seq_gaps == 41185u;
-    ok = ok && m.last_abort_reason == 216u;
-    ok = ok && m.echo_client_ms == 4168622227u;
+    ok = ok && m.fault_reason == 139u;
+    ok = ok && m.last_abort_reason == 176u;
+    ok = ok && m.init_pass_mask == 213u;
+    ok = ok && m.init_fail_mask == 250u;
+    ok = ok && m.lc_n == 24789u;
+    ok = ok && m.lc_mean == (int32_t)(-71000224);
+    ok = ok && m.lc_min == (int32_t)(-72000227);
+    ok = ok && m.lc_max == (int32_t)(-73000230);
+    ok = ok && m.tare_offset == (int32_t)(-74000233);
+    ok = ok && m.cal_scale == 1.5f;
+    ok = ok && m.adc_sps == 49383u;
+    ok = ok && m.drdy_miss == 2528090692u;
+    ok = ok && m.pga_alm == 887559157u;
+    ok = ok && m.ref_alm == 3541994918u;
+    ok = ok && m.adc_resets == 243u;
+    ok = ok && m.sd_free_mb == 260931848u;
+    ok = ok && m.sd_write_errs == 8441u;
+    ok = ok && m.ring_drops == 1274836074u;
+    ok = ok && m.ring_depth == 37u;
+    ok = ok && m.sd_max_stall_ms == 20738u;
+    ok = ok && m.burst_number == 24837u;
+    ok = ok && m.pyro_bus_mv == 28936u;
+    ok = ok && m.battery_mv == 33035u;
+    ok = ok && m.cont_state == 222u;
+    ok = ok && m.cont1_mv == 41233u;
+    ok = ok && m.cont2_mv == 45332u;
+    ok = ok && m.rssi_neg_dbm == 77u;
+    ok = ok && m.clients == 114u;
+    ok = ok && m.rx_crc_errs == 57629u;
+    ok = ok && m.rx_seq_gaps == 61728u;
+    ok = ok && m.echo_client_ms == 1422762599u;
+    ok = ok && m.heap_free == 4077198360u;
+    ok = ok && m.heap_min == 2436666825u;
     static uint8_t buf[1024];
     const size_t n = arrow::v3::encode(m, buf, sizeof buf);
     ok = ok && n == len && (len == 0 || std::memcmp(buf, p, len) == 0);
     return ok;
 }
 static bool check2(const uint8_t* p, size_t len) {
-    arrow::v3::DataMsg m;
-    if (!arrow::v3::decode(p, len, m)) return false;
-    bool ok = true;
-    ok = ok && m.first_t_us == 2049389908u;
-    ok = ok && m.sample_index == 408858373u;
-    ok = ok && m.decim == 61728u;
-    ok = ok && m.n == 6u;
-    static const int32_t e_tail[] = {(int32_t)(-1090000), (int32_t)(-1), (int32_t)(0), (int32_t)(1), (int32_t)(2147483647), (int32_t)(-2147483647)};
-    for (size_t i = 0; i < m.n; ++i) ok = ok && m.mean_raw[i] == e_tail[i];
-    static uint8_t buf[1024];
-    const size_t n = arrow::v3::encode(m, buf, sizeof buf);
-    ok = ok && n == len && (len == 0 || std::memcmp(buf, p, len) == 0);
-    return ok;
-}
-static bool check3(const uint8_t* p, size_t len) {
     arrow::v3::EventMsg m;
     if (!arrow::v3::decode(p, len, m)) return false;
     bool ok = true;
@@ -83,7 +93,7 @@ static bool check3(const uint8_t* p, size_t len) {
     ok = ok && n == len && (len == 0 || std::memcmp(buf, p, len) == 0);
     return ok;
 }
-static bool check4(const uint8_t* p, size_t len) {
+static bool check3(const uint8_t* p, size_t len) {
     arrow::v3::NonceMsg m;
     if (!arrow::v3::decode(p, len, m)) return false;
     bool ok = true;
@@ -96,7 +106,7 @@ static bool check4(const uint8_t* p, size_t len) {
     ok = ok && n == len && (len == 0 || std::memcmp(buf, p, len) == 0);
     return ok;
 }
-static bool check5(const uint8_t* p, size_t len) {
+static bool check4(const uint8_t* p, size_t len) {
     arrow::v3::AckMsg m;
     if (!arrow::v3::decode(p, len, m)) return false;
     bool ok = true;
@@ -109,7 +119,51 @@ static bool check5(const uint8_t* p, size_t len) {
     ok = ok && n == len && (len == 0 || std::memcmp(buf, p, len) == 0);
     return ok;
 }
+static bool check5(const uint8_t* p, size_t len) {
+    arrow::v3::InitStepMsg m;
+    if (!arrow::v3::decode(p, len, m)) return false;
+    bool ok = true;
+    ok = ok && m.step == 94u;
+    ok = ok && m.result == 131u;
+    ok = ok && m.value == (int32_t)(-219000668);
+    ok = ok && m.value2 == (int32_t)(-220000671);
+    static uint8_t buf[1024];
+    const size_t n = arrow::v3::encode(m, buf, sizeof buf);
+    ok = ok && n == len && (len == 0 || std::memcmp(buf, p, len) == 0);
+    return ok;
+}
 static bool check6(const uint8_t* p, size_t len) {
+    arrow::v3::FileInfoMsg m;
+    if (!arrow::v3::decode(p, len, m)) return false;
+    bool ok = true;
+    ok = ok && m.kind == 217u;
+    ok = ok && m.number == 37614u;
+    ok = ok && m.size == 2183976673u;
+    ok = ok && m.crc32 == 543445138u;
+    ok = ok && m.purpose == 109u;
+    ok = ok && m.index == 54010u;
+    ok = ok && m.total == 58109u;
+    static uint8_t buf[1024];
+    const size_t n = arrow::v3::encode(m, buf, sizeof buf);
+    ok = ok && n == len && (len == 0 || std::memcmp(buf, p, len) == 0);
+    return ok;
+}
+static bool check7(const uint8_t* p, size_t len) {
+    arrow::v3::FileChunkMsg m;
+    if (!arrow::v3::decode(p, len, m)) return false;
+    bool ok = true;
+    ok = ok && m.kind == 84u;
+    ok = ok && m.number == 33611u;
+    ok = ok && m.offset == 2867106640u;
+    ok = ok && m.n == 6u;
+    static const int32_t e_tail[] = {(int32_t)(0), (int32_t)(1), (int32_t)(127), (int32_t)(128), (int32_t)(254), (int32_t)(255)};
+    for (size_t i = 0; i < m.n; ++i) ok = ok && m.data[i] == e_tail[i];
+    static uint8_t buf[1024];
+    const size_t n = arrow::v3::encode(m, buf, sizeof buf);
+    ok = ok && n == len && (len == 0 || std::memcmp(buf, p, len) == 0);
+    return ok;
+}
+static bool check8(const uint8_t* p, size_t len) {
     arrow::v3::HeartbeatMsg m;
     if (!arrow::v3::decode(p, len, m)) return false;
     bool ok = true;
@@ -119,7 +173,7 @@ static bool check6(const uint8_t* p, size_t len) {
     ok = ok && n == len && (len == 0 || std::memcmp(buf, p, len) == 0);
     return ok;
 }
-static bool check7(const uint8_t* p, size_t len) {
+static bool check9(const uint8_t* p, size_t len) {
     arrow::v3::ClaimRequestMsg m;
     if (!arrow::v3::decode(p, len, m)) return false;
     bool ok = true;
@@ -128,7 +182,7 @@ static bool check7(const uint8_t* p, size_t len) {
     ok = ok && n == len && (len == 0 || std::memcmp(buf, p, len) == 0);
     return ok;
 }
-static bool check8(const uint8_t* p, size_t len) {
+static bool check10(const uint8_t* p, size_t len) {
     arrow::v3::ClaimMsg m;
     if (!arrow::v3::decode(p, len, m)) return false;
     bool ok = true;
@@ -141,7 +195,7 @@ static bool check8(const uint8_t* p, size_t len) {
     ok = ok && n == len && (len == 0 || std::memcmp(buf, p, len) == 0);
     return ok;
 }
-static bool check9(const uint8_t* p, size_t len) {
+static bool check11(const uint8_t* p, size_t len) {
     arrow::v3::ReleaseMsg m;
     if (!arrow::v3::decode(p, len, m)) return false;
     bool ok = true;
@@ -150,7 +204,7 @@ static bool check9(const uint8_t* p, size_t len) {
     ok = ok && n == len && (len == 0 || std::memcmp(buf, p, len) == 0);
     return ok;
 }
-static bool check10(const uint8_t* p, size_t len) {
+static bool check12(const uint8_t* p, size_t len) {
     arrow::v3::ArmRequestMsg m;
     if (!arrow::v3::decode(p, len, m)) return false;
     bool ok = true;
@@ -159,7 +213,7 @@ static bool check10(const uint8_t* p, size_t len) {
     ok = ok && n == len && (len == 0 || std::memcmp(buf, p, len) == 0);
     return ok;
 }
-static bool check11(const uint8_t* p, size_t len) {
+static bool check13(const uint8_t* p, size_t len) {
     arrow::v3::ArmMsg m;
     if (!arrow::v3::decode(p, len, m)) return false;
     bool ok = true;
@@ -173,7 +227,7 @@ static bool check11(const uint8_t* p, size_t len) {
     ok = ok && n == len && (len == 0 || std::memcmp(buf, p, len) == 0);
     return ok;
 }
-static bool check12(const uint8_t* p, size_t len) {
+static bool check14(const uint8_t* p, size_t len) {
     arrow::v3::FireMsg m;
     if (!arrow::v3::decode(p, len, m)) return false;
     bool ok = true;
@@ -186,7 +240,7 @@ static bool check12(const uint8_t* p, size_t len) {
     ok = ok && n == len && (len == 0 || std::memcmp(buf, p, len) == 0);
     return ok;
 }
-static bool check13(const uint8_t* p, size_t len) {
+static bool check15(const uint8_t* p, size_t len) {
     arrow::v3::AbortMsg m;
     if (!arrow::v3::decode(p, len, m)) return false;
     bool ok = true;
@@ -197,7 +251,7 @@ static bool check13(const uint8_t* p, size_t len) {
     ok = ok && n == len && (len == 0 || std::memcmp(buf, p, len) == 0);
     return ok;
 }
-static bool check14(const uint8_t* p, size_t len) {
+static bool check16(const uint8_t* p, size_t len) {
     arrow::v3::TareMsg m;
     if (!arrow::v3::decode(p, len, m)) return false;
     bool ok = true;
@@ -206,7 +260,7 @@ static bool check14(const uint8_t* p, size_t len) {
     ok = ok && n == len && (len == 0 || std::memcmp(buf, p, len) == 0);
     return ok;
 }
-static bool check15(const uint8_t* p, size_t len) {
+static bool check17(const uint8_t* p, size_t len) {
     arrow::v3::SetCalibMsg m;
     if (!arrow::v3::decode(p, len, m)) return false;
     bool ok = true;
@@ -217,7 +271,7 @@ static bool check15(const uint8_t* p, size_t len) {
     ok = ok && n == len && (len == 0 || std::memcmp(buf, p, len) == 0);
     return ok;
 }
-static bool check16(const uint8_t* p, size_t len) {
+static bool check18(const uint8_t* p, size_t len) {
     arrow::v3::GetStatusMsg m;
     if (!arrow::v3::decode(p, len, m)) return false;
     bool ok = true;
@@ -226,22 +280,73 @@ static bool check16(const uint8_t* p, size_t len) {
     ok = ok && n == len && (len == 0 || std::memcmp(buf, p, len) == 0);
     return ok;
 }
-static bool check17(const uint8_t* p, size_t len) {
-    arrow::v3::DataMsg m;
+static bool check19(const uint8_t* p, size_t len) {
+    arrow::v3::RetryInitMsg m;
     if (!arrow::v3::decode(p, len, m)) return false;
     bool ok = true;
-    ok = ok && m.first_t_us == 1000000u;
-    ok = ok && m.sample_index == 4294967295u;
-    ok = ok && m.decim == 32u;
-    ok = ok && m.n == 253u;
-    static const int32_t e_tail[] = {(int32_t)(0), (int32_t)(-65537), (int32_t)(131074), (int32_t)(-196611), (int32_t)(262148), (int32_t)(-327685), (int32_t)(393222), (int32_t)(-458759), (int32_t)(524296), (int32_t)(-589833), (int32_t)(655370), (int32_t)(-720907), (int32_t)(786444), (int32_t)(-851981), (int32_t)(917518), (int32_t)(-983055), (int32_t)(1048592), (int32_t)(-1114129), (int32_t)(1179666), (int32_t)(-1245203), (int32_t)(1310740), (int32_t)(-1376277), (int32_t)(1441814), (int32_t)(-1507351), (int32_t)(1572888), (int32_t)(-1638425), (int32_t)(1703962), (int32_t)(-1769499), (int32_t)(1835036), (int32_t)(-1900573), (int32_t)(1966110), (int32_t)(-2031647), (int32_t)(2097184), (int32_t)(-2162721), (int32_t)(2228258), (int32_t)(-2293795), (int32_t)(2359332), (int32_t)(-2424869), (int32_t)(2490406), (int32_t)(-2555943), (int32_t)(2621480), (int32_t)(-2687017), (int32_t)(2752554), (int32_t)(-2818091), (int32_t)(2883628), (int32_t)(-2949165), (int32_t)(3014702), (int32_t)(-3080239), (int32_t)(3145776), (int32_t)(-3211313), (int32_t)(3276850), (int32_t)(-3342387), (int32_t)(3407924), (int32_t)(-3473461), (int32_t)(3538998), (int32_t)(-3604535), (int32_t)(3670072), (int32_t)(-3735609), (int32_t)(3801146), (int32_t)(-3866683), (int32_t)(3932220), (int32_t)(-3997757), (int32_t)(4063294), (int32_t)(-4128831), (int32_t)(4194368), (int32_t)(-4259905), (int32_t)(4325442), (int32_t)(-4390979), (int32_t)(4456516), (int32_t)(-4522053), (int32_t)(4587590), (int32_t)(-4653127), (int32_t)(4718664), (int32_t)(-4784201), (int32_t)(4849738), (int32_t)(-4915275), (int32_t)(4980812), (int32_t)(-5046349), (int32_t)(5111886), (int32_t)(-5177423), (int32_t)(5242960), (int32_t)(-5308497), (int32_t)(5374034), (int32_t)(-5439571), (int32_t)(5505108), (int32_t)(-5570645), (int32_t)(5636182), (int32_t)(-5701719), (int32_t)(5767256), (int32_t)(-5832793), (int32_t)(5898330), (int32_t)(-5963867), (int32_t)(6029404), (int32_t)(-6094941), (int32_t)(6160478), (int32_t)(-6226015), (int32_t)(6291552), (int32_t)(-6357089), (int32_t)(6422626), (int32_t)(-6488163), (int32_t)(6553700), (int32_t)(-6619237), (int32_t)(6684774), (int32_t)(-6750311), (int32_t)(6815848), (int32_t)(-6881385), (int32_t)(6946922), (int32_t)(-7012459), (int32_t)(7077996), (int32_t)(-7143533), (int32_t)(7209070), (int32_t)(-7274607), (int32_t)(7340144), (int32_t)(-7405681), (int32_t)(7471218), (int32_t)(-7536755), (int32_t)(7602292), (int32_t)(-7667829), (int32_t)(7733366), (int32_t)(-7798903), (int32_t)(7864440), (int32_t)(-7929977), (int32_t)(7995514), (int32_t)(-8061051), (int32_t)(8126588), (int32_t)(-8192125), (int32_t)(8257662), (int32_t)(-8323199), (int32_t)(8388736), (int32_t)(-8454273), (int32_t)(8519810), (int32_t)(-8585347), (int32_t)(8650884), (int32_t)(-8716421), (int32_t)(8781958), (int32_t)(-8847495), (int32_t)(8913032), (int32_t)(-8978569), (int32_t)(9044106), (int32_t)(-9109643), (int32_t)(9175180), (int32_t)(-9240717), (int32_t)(9306254), (int32_t)(-9371791), (int32_t)(9437328), (int32_t)(-9502865), (int32_t)(9568402), (int32_t)(-9633939), (int32_t)(9699476), (int32_t)(-9765013), (int32_t)(9830550), (int32_t)(-9896087), (int32_t)(9961624), (int32_t)(-10027161), (int32_t)(10092698), (int32_t)(-10158235), (int32_t)(10223772), (int32_t)(-10289309), (int32_t)(10354846), (int32_t)(-10420383), (int32_t)(10485920), (int32_t)(-10551457), (int32_t)(10616994), (int32_t)(-10682531), (int32_t)(10748068), (int32_t)(-10813605), (int32_t)(10879142), (int32_t)(-10944679), (int32_t)(11010216), (int32_t)(-11075753), (int32_t)(11141290), (int32_t)(-11206827), (int32_t)(11272364), (int32_t)(-11337901), (int32_t)(11403438), (int32_t)(-11468975), (int32_t)(11534512), (int32_t)(-11600049), (int32_t)(11665586), (int32_t)(-11731123), (int32_t)(11796660), (int32_t)(-11862197), (int32_t)(11927734), (int32_t)(-11993271), (int32_t)(12058808), (int32_t)(-12124345), (int32_t)(12189882), (int32_t)(-12255419), (int32_t)(12320956), (int32_t)(-12386493), (int32_t)(12452030), (int32_t)(-12517567), (int32_t)(12583104), (int32_t)(-12648641), (int32_t)(12714178), (int32_t)(-12779715), (int32_t)(12845252), (int32_t)(-12910789), (int32_t)(12976326), (int32_t)(-13041863), (int32_t)(13107400), (int32_t)(-13172937), (int32_t)(13238474), (int32_t)(-13304011), (int32_t)(13369548), (int32_t)(-13435085), (int32_t)(13500622), (int32_t)(-13566159), (int32_t)(13631696), (int32_t)(-13697233), (int32_t)(13762770), (int32_t)(-13828307), (int32_t)(13893844), (int32_t)(-13959381), (int32_t)(14024918), (int32_t)(-14090455), (int32_t)(14155992), (int32_t)(-14221529), (int32_t)(14287066), (int32_t)(-14352603), (int32_t)(14418140), (int32_t)(-14483677), (int32_t)(14549214), (int32_t)(-14614751), (int32_t)(14680288), (int32_t)(-14745825), (int32_t)(14811362), (int32_t)(-14876899), (int32_t)(14942436), (int32_t)(-15007973), (int32_t)(15073510), (int32_t)(-15139047), (int32_t)(15204584), (int32_t)(-15270121), (int32_t)(15335658), (int32_t)(-15401195), (int32_t)(15466732), (int32_t)(-15532269), (int32_t)(15597806), (int32_t)(-15663343), (int32_t)(15728880), (int32_t)(-15794417), (int32_t)(15859954), (int32_t)(-15925491), (int32_t)(15991028), (int32_t)(-16056565), (int32_t)(16122102), (int32_t)(-16187639), (int32_t)(16253176), (int32_t)(-16318713), (int32_t)(16384250), (int32_t)(-16449787), (int32_t)(16515324)};
-    for (size_t i = 0; i < m.n; ++i) ok = ok && m.mean_raw[i] == e_tail[i];
     static uint8_t buf[1024];
     const size_t n = arrow::v3::encode(m, buf, sizeof buf);
     ok = ok && n == len && (len == 0 || std::memcmp(buf, p, len) == 0);
     return ok;
 }
-static bool check18(const uint8_t* p, size_t len) {
+static bool check20(const uint8_t* p, size_t len) {
+    arrow::v3::RebootMsg m;
+    if (!arrow::v3::decode(p, len, m)) return false;
+    bool ok = true;
+    static uint8_t buf[1024];
+    const size_t n = arrow::v3::encode(m, buf, sizeof buf);
+    ok = ok && n == len && (len == 0 || std::memcmp(buf, p, len) == 0);
+    return ok;
+}
+static bool check21(const uint8_t* p, size_t len) {
+    arrow::v3::FileListMsg m;
+    if (!arrow::v3::decode(p, len, m)) return false;
+    bool ok = true;
+    static uint8_t buf[1024];
+    const size_t n = arrow::v3::encode(m, buf, sizeof buf);
+    ok = ok && n == len && (len == 0 || std::memcmp(buf, p, len) == 0);
+    return ok;
+}
+static bool check22(const uint8_t* p, size_t len) {
+    arrow::v3::FileReadMsg m;
+    if (!arrow::v3::decode(p, len, m)) return false;
+    bool ok = true;
+    ok = ok && m.kind == 123u;
+    ok = ok && m.number == 19548u;
+    ok = ok && m.offset == 2758434107u;
+    ok = ok && m.len == 27746u;
+    static uint8_t buf[1024];
+    const size_t n = arrow::v3::encode(m, buf, sizeof buf);
+    ok = ok && n == len && (len == 0 || std::memcmp(buf, p, len) == 0);
+    return ok;
+}
+static bool check23(const uint8_t* p, size_t len) {
+    arrow::v3::SetTimeMsg m;
+    if (!arrow::v3::decode(p, len, m)) return false;
+    bool ok = true;
+    ok = ok && m.unix_s == 2427659848u;
+    ok = ok && m.ms == 15545u;
+    static uint8_t buf[1024];
+    const size_t n = arrow::v3::encode(m, buf, sizeof buf);
+    ok = ok && n == len && (len == 0 || std::memcmp(buf, p, len) == 0);
+    return ok;
+}
+static bool check24(const uint8_t* p, size_t len) {
+    arrow::v3::FileChunkMsg m;
+    if (!arrow::v3::decode(p, len, m)) return false;
+    bool ok = true;
+    ok = ok && m.kind == 0u;
+    ok = ok && m.number == 55u;
+    ok = ok && m.offset == 1000000u;
+    ok = ok && m.n == 1015u;
+    static const int32_t e_tail[] = {(int32_t)(3), (int32_t)(10), (int32_t)(17), (int32_t)(24), (int32_t)(31), (int32_t)(38), (int32_t)(45), (int32_t)(52), (int32_t)(59), (int32_t)(66), (int32_t)(73), (int32_t)(80), (int32_t)(87), (int32_t)(94), (int32_t)(101), (int32_t)(108), (int32_t)(115), (int32_t)(122), (int32_t)(129), (int32_t)(136), (int32_t)(143), (int32_t)(150), (int32_t)(157), (int32_t)(164), (int32_t)(171), (int32_t)(178), (int32_t)(185), (int32_t)(192), (int32_t)(199), (int32_t)(206), (int32_t)(213), (int32_t)(220), (int32_t)(227), (int32_t)(234), (int32_t)(241), (int32_t)(248), (int32_t)(255), (int32_t)(6), (int32_t)(13), (int32_t)(20), (int32_t)(27), (int32_t)(34), (int32_t)(41), (int32_t)(48), (int32_t)(55), (int32_t)(62), (int32_t)(69), (int32_t)(76), (int32_t)(83), (int32_t)(90), (int32_t)(97), (int32_t)(104), (int32_t)(111), (int32_t)(118), (int32_t)(125), (int32_t)(132), (int32_t)(139), (int32_t)(146), (int32_t)(153), (int32_t)(160), (int32_t)(167), (int32_t)(174), (int32_t)(181), (int32_t)(188), (int32_t)(195), (int32_t)(202), (int32_t)(209), (int32_t)(216), (int32_t)(223), (int32_t)(230), (int32_t)(237), (int32_t)(244), (int32_t)(251), (int32_t)(2), (int32_t)(9), (int32_t)(16), (int32_t)(23), (int32_t)(30), (int32_t)(37), (int32_t)(44), (int32_t)(51), (int32_t)(58), (int32_t)(65), (int32_t)(72), (int32_t)(79), (int32_t)(86), (int32_t)(93), (int32_t)(100), (int32_t)(107), (int32_t)(114), (int32_t)(121), (int32_t)(128), (int32_t)(135), (int32_t)(142), (int32_t)(149), (int32_t)(156), (int32_t)(163), (int32_t)(170), (int32_t)(177), (int32_t)(184), (int32_t)(191), (int32_t)(198), (int32_t)(205), (int32_t)(212), (int32_t)(219), (int32_t)(226), (int32_t)(233), (int32_t)(240), (int32_t)(247), (int32_t)(254), (int32_t)(5), (int32_t)(12), (int32_t)(19), (int32_t)(26), (int32_t)(33), (int32_t)(40), (int32_t)(47), (int32_t)(54), (int32_t)(61), (int32_t)(68), (int32_t)(75), (int32_t)(82), (int32_t)(89), (int32_t)(96), (int32_t)(103), (int32_t)(110), (int32_t)(117), (int32_t)(124), (int32_t)(131), (int32_t)(138), (int32_t)(145), (int32_t)(152), (int32_t)(159), (int32_t)(166), (int32_t)(173), (int32_t)(180), (int32_t)(187), (int32_t)(194), (int32_t)(201), (int32_t)(208), (int32_t)(215), (int32_t)(222), (int32_t)(229), (int32_t)(236), (int32_t)(243), (int32_t)(250), (int32_t)(1), (int32_t)(8), (int32_t)(15), (int32_t)(22), (int32_t)(29), (int32_t)(36), (int32_t)(43), (int32_t)(50), (int32_t)(57), (int32_t)(64), (int32_t)(71), (int32_t)(78), (int32_t)(85), (int32_t)(92), (int32_t)(99), (int32_t)(106), (int32_t)(113), (int32_t)(120), (int32_t)(127), (int32_t)(134), (int32_t)(141), (int32_t)(148), (int32_t)(155), (int32_t)(162), (int32_t)(169), (int32_t)(176), (int32_t)(183), (int32_t)(190), (int32_t)(197), (int32_t)(204), (int32_t)(211), (int32_t)(218), (int32_t)(225), (int32_t)(232), (int32_t)(239), (int32_t)(246), (int32_t)(253), (int32_t)(4), (int32_t)(11), (int32_t)(18), (int32_t)(25), (int32_t)(32), (int32_t)(39), (int32_t)(46), (int32_t)(53), (int32_t)(60), (int32_t)(67), (int32_t)(74), (int32_t)(81), (int32_t)(88), (int32_t)(95), (int32_t)(102), (int32_t)(109), (int32_t)(116), (int32_t)(123), (int32_t)(130), (int32_t)(137), (int32_t)(144), (int32_t)(151), (int32_t)(158), (int32_t)(165), (int32_t)(172), (int32_t)(179), (int32_t)(186), (int32_t)(193), (int32_t)(200), (int32_t)(207), (int32_t)(214), (int32_t)(221), (int32_t)(228), (int32_t)(235), (int32_t)(242), (int32_t)(249), (int32_t)(0), (int32_t)(7), (int32_t)(14), (int32_t)(21), (int32_t)(28), (int32_t)(35), (int32_t)(42), (int32_t)(49), (int32_t)(56), (int32_t)(63), (int32_t)(70), (int32_t)(77), (int32_t)(84), (int32_t)(91), (int32_t)(98), (int32_t)(105), (int32_t)(112), (int32_t)(119), (int32_t)(126), (int32_t)(133), (int32_t)(140), (int32_t)(147), (int32_t)(154), (int32_t)(161), (int32_t)(168), (int32_t)(175), (int32_t)(182), (int32_t)(189), (int32_t)(196), (int32_t)(203), (int32_t)(210), (int32_t)(217), (int32_t)(224), (int32_t)(231), (int32_t)(238), (int32_t)(245), (int32_t)(252), (int32_t)(3), (int32_t)(10), (int32_t)(17), (int32_t)(24), (int32_t)(31), (int32_t)(38), (int32_t)(45), (int32_t)(52), (int32_t)(59), (int32_t)(66), (int32_t)(73), (int32_t)(80), (int32_t)(87), (int32_t)(94), (int32_t)(101), (int32_t)(108), (int32_t)(115), (int32_t)(122), (int32_t)(129), (int32_t)(136), (int32_t)(143), (int32_t)(150), (int32_t)(157), (int32_t)(164), (int32_t)(171), (int32_t)(178), (int32_t)(185), (int32_t)(192), (int32_t)(199), (int32_t)(206), (int32_t)(213), (int32_t)(220), (int32_t)(227), (int32_t)(234), (int32_t)(241), (int32_t)(248), (int32_t)(255), (int32_t)(6), (int32_t)(13), (int32_t)(20), (int32_t)(27), (int32_t)(34), (int32_t)(41), (int32_t)(48), (int32_t)(55), (int32_t)(62), (int32_t)(69), (int32_t)(76), (int32_t)(83), (int32_t)(90), (int32_t)(97), (int32_t)(104), (int32_t)(111), (int32_t)(118), (int32_t)(125), (int32_t)(132), (int32_t)(139), (int32_t)(146), (int32_t)(153), (int32_t)(160), (int32_t)(167), (int32_t)(174), (int32_t)(181), (int32_t)(188), (int32_t)(195), (int32_t)(202), (int32_t)(209), (int32_t)(216), (int32_t)(223), (int32_t)(230), (int32_t)(237), (int32_t)(244), (int32_t)(251), (int32_t)(2), (int32_t)(9), (int32_t)(16), (int32_t)(23), (int32_t)(30), (int32_t)(37), (int32_t)(44), (int32_t)(51), (int32_t)(58), (int32_t)(65), (int32_t)(72), (int32_t)(79), (int32_t)(86), (int32_t)(93), (int32_t)(100), (int32_t)(107), (int32_t)(114), (int32_t)(121), (int32_t)(128), (int32_t)(135), (int32_t)(142), (int32_t)(149), (int32_t)(156), (int32_t)(163), (int32_t)(170), (int32_t)(177), (int32_t)(184), (int32_t)(191), (int32_t)(198), (int32_t)(205), (int32_t)(212), (int32_t)(219), (int32_t)(226), (int32_t)(233), (int32_t)(240), (int32_t)(247), (int32_t)(254), (int32_t)(5), (int32_t)(12), (int32_t)(19), (int32_t)(26), (int32_t)(33), (int32_t)(40), (int32_t)(47), (int32_t)(54), (int32_t)(61), (int32_t)(68), (int32_t)(75), (int32_t)(82), (int32_t)(89), (int32_t)(96), (int32_t)(103), (int32_t)(110), (int32_t)(117), (int32_t)(124), (int32_t)(131), (int32_t)(138), (int32_t)(145), (int32_t)(152), (int32_t)(159), (int32_t)(166), (int32_t)(173), (int32_t)(180), (int32_t)(187), (int32_t)(194), (int32_t)(201), (int32_t)(208), (int32_t)(215), (int32_t)(222), (int32_t)(229), (int32_t)(236), (int32_t)(243), (int32_t)(250), (int32_t)(1), (int32_t)(8), (int32_t)(15), (int32_t)(22), (int32_t)(29), (int32_t)(36), (int32_t)(43), (int32_t)(50), (int32_t)(57), (int32_t)(64), (int32_t)(71), (int32_t)(78), (int32_t)(85), (int32_t)(92), (int32_t)(99), (int32_t)(106), (int32_t)(113), (int32_t)(120), (int32_t)(127), (int32_t)(134), (int32_t)(141), (int32_t)(148), (int32_t)(155), (int32_t)(162), (int32_t)(169), (int32_t)(176), (int32_t)(183), (int32_t)(190), (int32_t)(197), (int32_t)(204), (int32_t)(211), (int32_t)(218), (int32_t)(225), (int32_t)(232), (int32_t)(239), (int32_t)(246), (int32_t)(253), (int32_t)(4), (int32_t)(11), (int32_t)(18), (int32_t)(25), (int32_t)(32), (int32_t)(39), (int32_t)(46), (int32_t)(53), (int32_t)(60), (int32_t)(67), (int32_t)(74), (int32_t)(81), (int32_t)(88), (int32_t)(95), (int32_t)(102), (int32_t)(109), (int32_t)(116), (int32_t)(123), (int32_t)(130), (int32_t)(137), (int32_t)(144), (int32_t)(151), (int32_t)(158), (int32_t)(165), (int32_t)(172), (int32_t)(179), (int32_t)(186), (int32_t)(193), (int32_t)(200), (int32_t)(207), (int32_t)(214), (int32_t)(221), (int32_t)(228), (int32_t)(235), (int32_t)(242), (int32_t)(249), (int32_t)(0), (int32_t)(7), (int32_t)(14), (int32_t)(21), (int32_t)(28), (int32_t)(35), (int32_t)(42), (int32_t)(49), (int32_t)(56), (int32_t)(63), (int32_t)(70), (int32_t)(77), (int32_t)(84), (int32_t)(91), (int32_t)(98), (int32_t)(105), (int32_t)(112), (int32_t)(119), (int32_t)(126), (int32_t)(133), (int32_t)(140), (int32_t)(147), (int32_t)(154), (int32_t)(161), (int32_t)(168), (int32_t)(175), (int32_t)(182), (int32_t)(189), (int32_t)(196), (int32_t)(203), (int32_t)(210), (int32_t)(217), (int32_t)(224), (int32_t)(231), (int32_t)(238), (int32_t)(245), (int32_t)(252), (int32_t)(3), (int32_t)(10), (int32_t)(17), (int32_t)(24), (int32_t)(31), (int32_t)(38), (int32_t)(45), (int32_t)(52), (int32_t)(59), (int32_t)(66), (int32_t)(73), (int32_t)(80), (int32_t)(87), (int32_t)(94), (int32_t)(101), (int32_t)(108), (int32_t)(115), (int32_t)(122), (int32_t)(129), (int32_t)(136), (int32_t)(143), (int32_t)(150), (int32_t)(157), (int32_t)(164), (int32_t)(171), (int32_t)(178), (int32_t)(185), (int32_t)(192), (int32_t)(199), (int32_t)(206), (int32_t)(213), (int32_t)(220), (int32_t)(227), (int32_t)(234), (int32_t)(241), (int32_t)(248), (int32_t)(255), (int32_t)(6), (int32_t)(13), (int32_t)(20), (int32_t)(27), (int32_t)(34), (int32_t)(41), (int32_t)(48), (int32_t)(55), (int32_t)(62), (int32_t)(69), (int32_t)(76), (int32_t)(83), (int32_t)(90), (int32_t)(97), (int32_t)(104), (int32_t)(111), (int32_t)(118), (int32_t)(125), (int32_t)(132), (int32_t)(139), (int32_t)(146), (int32_t)(153), (int32_t)(160), (int32_t)(167), (int32_t)(174), (int32_t)(181), (int32_t)(188), (int32_t)(195), (int32_t)(202), (int32_t)(209), (int32_t)(216), (int32_t)(223), (int32_t)(230), (int32_t)(237), (int32_t)(244), (int32_t)(251), (int32_t)(2), (int32_t)(9), (int32_t)(16), (int32_t)(23), (int32_t)(30), (int32_t)(37), (int32_t)(44), (int32_t)(51), (int32_t)(58), (int32_t)(65), (int32_t)(72), (int32_t)(79), (int32_t)(86), (int32_t)(93), (int32_t)(100), (int32_t)(107), (int32_t)(114), (int32_t)(121), (int32_t)(128), (int32_t)(135), (int32_t)(142), (int32_t)(149), (int32_t)(156), (int32_t)(163), (int32_t)(170), (int32_t)(177), (int32_t)(184), (int32_t)(191), (int32_t)(198), (int32_t)(205), (int32_t)(212), (int32_t)(219), (int32_t)(226), (int32_t)(233), (int32_t)(240), (int32_t)(247), (int32_t)(254), (int32_t)(5), (int32_t)(12), (int32_t)(19), (int32_t)(26), (int32_t)(33), (int32_t)(40), (int32_t)(47), (int32_t)(54), (int32_t)(61), (int32_t)(68), (int32_t)(75), (int32_t)(82), (int32_t)(89), (int32_t)(96), (int32_t)(103), (int32_t)(110), (int32_t)(117), (int32_t)(124), (int32_t)(131), (int32_t)(138), (int32_t)(145), (int32_t)(152), (int32_t)(159), (int32_t)(166), (int32_t)(173), (int32_t)(180), (int32_t)(187), (int32_t)(194), (int32_t)(201), (int32_t)(208), (int32_t)(215), (int32_t)(222), (int32_t)(229), (int32_t)(236), (int32_t)(243), (int32_t)(250), (int32_t)(1), (int32_t)(8), (int32_t)(15), (int32_t)(22), (int32_t)(29), (int32_t)(36), (int32_t)(43), (int32_t)(50), (int32_t)(57), (int32_t)(64), (int32_t)(71), (int32_t)(78), (int32_t)(85), (int32_t)(92), (int32_t)(99), (int32_t)(106), (int32_t)(113), (int32_t)(120), (int32_t)(127), (int32_t)(134), (int32_t)(141), (int32_t)(148), (int32_t)(155), (int32_t)(162), (int32_t)(169), (int32_t)(176), (int32_t)(183), (int32_t)(190), (int32_t)(197), (int32_t)(204), (int32_t)(211), (int32_t)(218), (int32_t)(225), (int32_t)(232), (int32_t)(239), (int32_t)(246), (int32_t)(253), (int32_t)(4), (int32_t)(11), (int32_t)(18), (int32_t)(25), (int32_t)(32), (int32_t)(39), (int32_t)(46), (int32_t)(53), (int32_t)(60), (int32_t)(67), (int32_t)(74), (int32_t)(81), (int32_t)(88), (int32_t)(95), (int32_t)(102), (int32_t)(109), (int32_t)(116), (int32_t)(123), (int32_t)(130), (int32_t)(137), (int32_t)(144), (int32_t)(151), (int32_t)(158), (int32_t)(165), (int32_t)(172), (int32_t)(179), (int32_t)(186), (int32_t)(193), (int32_t)(200), (int32_t)(207), (int32_t)(214), (int32_t)(221), (int32_t)(228), (int32_t)(235), (int32_t)(242), (int32_t)(249), (int32_t)(0), (int32_t)(7), (int32_t)(14), (int32_t)(21), (int32_t)(28), (int32_t)(35), (int32_t)(42), (int32_t)(49), (int32_t)(56), (int32_t)(63), (int32_t)(70), (int32_t)(77), (int32_t)(84), (int32_t)(91), (int32_t)(98), (int32_t)(105), (int32_t)(112), (int32_t)(119), (int32_t)(126), (int32_t)(133), (int32_t)(140), (int32_t)(147), (int32_t)(154), (int32_t)(161), (int32_t)(168), (int32_t)(175), (int32_t)(182), (int32_t)(189), (int32_t)(196), (int32_t)(203), (int32_t)(210), (int32_t)(217), (int32_t)(224), (int32_t)(231), (int32_t)(238), (int32_t)(245), (int32_t)(252), (int32_t)(3), (int32_t)(10), (int32_t)(17), (int32_t)(24), (int32_t)(31), (int32_t)(38), (int32_t)(45), (int32_t)(52), (int32_t)(59), (int32_t)(66), (int32_t)(73), (int32_t)(80), (int32_t)(87), (int32_t)(94), (int32_t)(101), (int32_t)(108), (int32_t)(115), (int32_t)(122), (int32_t)(129), (int32_t)(136), (int32_t)(143), (int32_t)(150), (int32_t)(157), (int32_t)(164), (int32_t)(171), (int32_t)(178), (int32_t)(185), (int32_t)(192), (int32_t)(199), (int32_t)(206), (int32_t)(213), (int32_t)(220), (int32_t)(227), (int32_t)(234), (int32_t)(241), (int32_t)(248), (int32_t)(255), (int32_t)(6), (int32_t)(13), (int32_t)(20), (int32_t)(27), (int32_t)(34), (int32_t)(41), (int32_t)(48), (int32_t)(55), (int32_t)(62), (int32_t)(69), (int32_t)(76), (int32_t)(83), (int32_t)(90), (int32_t)(97), (int32_t)(104), (int32_t)(111), (int32_t)(118), (int32_t)(125), (int32_t)(132), (int32_t)(139), (int32_t)(146), (int32_t)(153), (int32_t)(160), (int32_t)(167), (int32_t)(174), (int32_t)(181), (int32_t)(188), (int32_t)(195), (int32_t)(202), (int32_t)(209), (int32_t)(216), (int32_t)(223), (int32_t)(230), (int32_t)(237), (int32_t)(244), (int32_t)(251), (int32_t)(2), (int32_t)(9), (int32_t)(16), (int32_t)(23), (int32_t)(30), (int32_t)(37), (int32_t)(44), (int32_t)(51), (int32_t)(58), (int32_t)(65), (int32_t)(72), (int32_t)(79), (int32_t)(86), (int32_t)(93), (int32_t)(100), (int32_t)(107), (int32_t)(114), (int32_t)(121), (int32_t)(128), (int32_t)(135), (int32_t)(142), (int32_t)(149), (int32_t)(156), (int32_t)(163), (int32_t)(170), (int32_t)(177), (int32_t)(184), (int32_t)(191), (int32_t)(198), (int32_t)(205), (int32_t)(212), (int32_t)(219), (int32_t)(226), (int32_t)(233), (int32_t)(240), (int32_t)(247), (int32_t)(254), (int32_t)(5), (int32_t)(12), (int32_t)(19), (int32_t)(26), (int32_t)(33), (int32_t)(40), (int32_t)(47), (int32_t)(54), (int32_t)(61), (int32_t)(68), (int32_t)(75), (int32_t)(82), (int32_t)(89), (int32_t)(96), (int32_t)(103), (int32_t)(110), (int32_t)(117), (int32_t)(124), (int32_t)(131), (int32_t)(138), (int32_t)(145), (int32_t)(152), (int32_t)(159), (int32_t)(166), (int32_t)(173), (int32_t)(180), (int32_t)(187), (int32_t)(194), (int32_t)(201), (int32_t)(208), (int32_t)(215), (int32_t)(222), (int32_t)(229), (int32_t)(236), (int32_t)(243), (int32_t)(250), (int32_t)(1), (int32_t)(8), (int32_t)(15), (int32_t)(22), (int32_t)(29), (int32_t)(36), (int32_t)(43), (int32_t)(50), (int32_t)(57), (int32_t)(64), (int32_t)(71), (int32_t)(78), (int32_t)(85), (int32_t)(92), (int32_t)(99), (int32_t)(106), (int32_t)(113), (int32_t)(120), (int32_t)(127), (int32_t)(134), (int32_t)(141), (int32_t)(148), (int32_t)(155), (int32_t)(162), (int32_t)(169), (int32_t)(176), (int32_t)(183), (int32_t)(190), (int32_t)(197), (int32_t)(204), (int32_t)(211), (int32_t)(218), (int32_t)(225), (int32_t)(232), (int32_t)(239), (int32_t)(246), (int32_t)(253), (int32_t)(4), (int32_t)(11), (int32_t)(18), (int32_t)(25), (int32_t)(32), (int32_t)(39), (int32_t)(46), (int32_t)(53), (int32_t)(60), (int32_t)(67), (int32_t)(74), (int32_t)(81), (int32_t)(88), (int32_t)(95), (int32_t)(102), (int32_t)(109), (int32_t)(116), (int32_t)(123), (int32_t)(130), (int32_t)(137), (int32_t)(144), (int32_t)(151), (int32_t)(158), (int32_t)(165), (int32_t)(172), (int32_t)(179), (int32_t)(186), (int32_t)(193), (int32_t)(200), (int32_t)(207), (int32_t)(214), (int32_t)(221), (int32_t)(228), (int32_t)(235), (int32_t)(242), (int32_t)(249), (int32_t)(0), (int32_t)(7), (int32_t)(14), (int32_t)(21), (int32_t)(28), (int32_t)(35), (int32_t)(42), (int32_t)(49), (int32_t)(56), (int32_t)(63), (int32_t)(70), (int32_t)(77), (int32_t)(84), (int32_t)(91), (int32_t)(98), (int32_t)(105), (int32_t)(112), (int32_t)(119), (int32_t)(126), (int32_t)(133), (int32_t)(140), (int32_t)(147), (int32_t)(154), (int32_t)(161), (int32_t)(168), (int32_t)(175), (int32_t)(182), (int32_t)(189)};
+    for (size_t i = 0; i < m.n; ++i) ok = ok && m.data[i] == e_tail[i];
+    static uint8_t buf[1024];
+    const size_t n = arrow::v3::encode(m, buf, sizeof buf);
+    ok = ok && n == len && (len == 0 || std::memcmp(buf, p, len) == 0);
+    return ok;
+}
+static bool check25(const uint8_t* p, size_t len) {
     arrow::v3::HeartbeatMsg m;
     if (!arrow::v3::decode(p, len, m)) return false;
     bool ok = true;
@@ -256,25 +361,32 @@ static bool check18(const uint8_t* p, size_t len) {
 struct FrameVector { const char* name; uint8_t type; uint16_t seq; const char* frame_hex;
                      const char* payload_hex; bool (*check)(const uint8_t*, size_t); };
 static const FrameVector kFrameVectors[] = {
-    {"HELLO", 1, 0, "aa550301000026007c2736efc6e7f4010e1b28eb10eb1ccd3f7250756078707b807e9081a0b4de6ffd0000b44082b27321f2", "7c2736efc6e7f4010e1b28eb10eb1ccd3f7250756078707b807e9081a0b4de6ffd0000b44082", fv::check0},
-    {"STATUS", 2, 1000, "aa550302e8032e00e5786f511cc300f8e5152cc9205ad984680b53bc06bcccf3a46d462b431ec062e1cf399a7fde90e1a0d8932078f84f815ebc", "e5786f511cc300f8e5152cc9205ad984680b53bc06bcccf3a46d462b431ec062e1cf399a7fde90e1a0d8932078f8", fv::check1},
-    {"DATA", 3, 2000, "aa550303d00724005435277a05af5e1820f10600305eefffffffffff0000000001000000ffffff7f0100008012c06861", "5435277a05af5e1820f10600305eefffffffffff0000000001000000ffffff7f01000080", fv::check2},
-    {"EVENT", 4, 3000, "aa550304b80b0900c3f1dea212fb627df860b38d1c", "c3f1dea212fb627df8", fv::check3},
-    {"NONCE", 5, 4000, "aa550305a00f13006844515e6b7885929facb9c6d3e0edfa07dad13ee116c4", "6844515e6b7885929facb9c6d3e0edfa07dad1", fv::check4},
-    {"ACK", 6, 5000, "aa5503068813050031a2082d52a5678552", "31a2082d52", fv::check5},
-    {"HEARTBEAT", 64, 6000, "aa55034070170400c71bef2dcc884724", "c71bef2d", fv::check6},
-    {"CLAIM_REQUEST", 65, 7000, "aa550341581b000028c90f4c", "", fv::check7},
-    {"CLAIM", 66, 8000, "aa550342401f2000f2ff0c192633404d5a6774818e9ba8b5f90613202d3a4754616e7b8895a2afbca280d4c5", "f2ff0c192633404d5a6774818e9ba8b5f90613202d3a4754616e7b8895a2afbc", fv::check8},
-    {"RELEASE", 67, 9000, "aa55034328230000fc8e8877", "", fv::check9},
-    {"ARM_REQUEST", 68, 10000, "aa550344102700007e2a3ef7", "", fv::check10},
-    {"ARM", 69, 11000, "aa550345f82a22007d8a97a4b1becbd8e5f2ff0c1926334017d98b98a5b2bfccd9e6f3000d1a2734414e00fe2f14", "7d8a97a4b1becbd8e5f2ff0c1926334017d98b98a5b2bfccd9e6f3000d1a2734414e", fv::check11},
-    {"FIRE", 70, 12000, "aa550346e02e20005663707d8a97a4b1becbd8e5f2ff0c195d6a7784919eabb8c5d2dfecf9061320222f6639", "5663707d8a97a4b1becbd8e5f2ff0c195d6a7784919eabb8c5d2dfecf9061320", fv::check12},
-    {"ABORT", 71, 13000, "aa550347c83210002f3c495663707d8a97a4b1becbd8e5f2cdcfdd1d", "2f3c495663707d8a97a4b1becbd8e5f2", fv::check13},
-    {"TARE", 72, 14000, "aa550348b03600003d174162", "", fv::check14},
-    {"SET_CALIB", 73, 15000, "aa550349983a0800b0d552f000004840a8e7004c", "b0d552f000004840", fv::check15},
-    {"GET_STATUS", 74, 16000, "aa55034a803e000044edb9e6", "", fv::check16},
-    {"DATA", 3, 4242, "aa5503039210000440420f00ffffffff2000fd0000000000fffffeff02000200fdfffcff04000400fbfffaff06000600f9fff8ff08000800f7fff6ff0a000a00f5fff4ff0c000c00f3fff2ff0e000e00f1fff0ff10001000efffeeff12001200edffecff14001400ebffeaff16001600e9ffe8ff18001800e7ffe6ff1a001a00e5ffe4ff1c001c00e3ffe2ff1e001e00e1ffe0ff20002000dfffdeff22002200ddffdcff24002400dbffdaff26002600d9ffd8ff28002800d7ffd6ff2a002a00d5ffd4ff2c002c00d3ffd2ff2e002e00d1ffd0ff30003000cfffceff32003200cdffccff34003400cbffcaff36003600c9ffc8ff38003800c7ffc6ff3a003a00c5ffc4ff3c003c00c3ffc2ff3e003e00c1ffc0ff40004000bfffbeff42004200bdffbcff44004400bbffbaff46004600b9ffb8ff48004800b7ffb6ff4a004a00b5ffb4ff4c004c00b3ffb2ff4e004e00b1ffb0ff50005000afffaeff52005200adffacff54005400abffaaff56005600a9ffa8ff58005800a7ffa6ff5a005a00a5ffa4ff5c005c00a3ffa2ff5e005e00a1ffa0ff600060009fff9eff620062009dff9cff640064009bff9aff6600660099ff98ff6800680097ff96ff6a006a0095ff94ff6c006c0093ff92ff6e006e0091ff90ff700070008fff8eff720072008dff8cff740074008bff8aff7600760089ff88ff7800780087ff86ff7a007a0085ff84ff7c007c0083ff82ff7e007e0081ff80ff800080007fff7eff820082007dff7cff840084007bff7aff8600860079ff78ff8800880077ff76ff8a008a0075ff74ff8c008c0073ff72ff8e008e0071ff70ff900090006fff6eff920092006dff6cff940094006bff6aff9600960069ff68ff9800980067ff66ff9a009a0065ff64ff9c009c0063ff62ff9e009e0061ff60ffa000a0005fff5effa200a2005dff5cffa400a4005bff5affa600a60059ff58ffa800a80057ff56ffaa00aa0055ff54ffac00ac0053ff52ffae00ae0051ff50ffb000b0004fff4effb200b2004dff4cffb400b4004bff4affb600b60049ff48ffb800b80047ff46ffba00ba0045ff44ffbc00bc0043ff42ffbe00be0041ff40ffc000c0003fff3effc200c2003dff3cffc400c4003bff3affc600c60039ff38ffc800c80037ff36ffca00ca0035ff34ffcc00cc0033ff32ffce00ce0031ff30ffd000d0002fff2effd200d2002dff2cffd400d4002bff2affd600d60029ff28ffd800d80027ff26ffda00da0025ff24ffdc00dc0023ff22ffde00de0021ff20ffe000e0001fff1effe200e2001dff1cffe400e4001bff1affe600e60019ff18ffe800e80017ff16ffea00ea0015ff14ffec00ec0013ff12ffee00ee0011ff10fff000f0000fff0efff200f2000dff0cfff400f4000bff0afff600f60009ff08fff800f80007ff06fffa00fa0005ff04fffc00fc00a71b17ce", "40420f00ffffffff2000fd0000000000fffffeff02000200fdfffcff04000400fbfffaff06000600f9fff8ff08000800f7fff6ff0a000a00f5fff4ff0c000c00f3fff2ff0e000e00f1fff0ff10001000efffeeff12001200edffecff14001400ebffeaff16001600e9ffe8ff18001800e7ffe6ff1a001a00e5ffe4ff1c001c00e3ffe2ff1e001e00e1ffe0ff20002000dfffdeff22002200ddffdcff24002400dbffdaff26002600d9ffd8ff28002800d7ffd6ff2a002a00d5ffd4ff2c002c00d3ffd2ff2e002e00d1ffd0ff30003000cfffceff32003200cdffccff34003400cbffcaff36003600c9ffc8ff38003800c7ffc6ff3a003a00c5ffc4ff3c003c00c3ffc2ff3e003e00c1ffc0ff40004000bfffbeff42004200bdffbcff44004400bbffbaff46004600b9ffb8ff48004800b7ffb6ff4a004a00b5ffb4ff4c004c00b3ffb2ff4e004e00b1ffb0ff50005000afffaeff52005200adffacff54005400abffaaff56005600a9ffa8ff58005800a7ffa6ff5a005a00a5ffa4ff5c005c00a3ffa2ff5e005e00a1ffa0ff600060009fff9eff620062009dff9cff640064009bff9aff6600660099ff98ff6800680097ff96ff6a006a0095ff94ff6c006c0093ff92ff6e006e0091ff90ff700070008fff8eff720072008dff8cff740074008bff8aff7600760089ff88ff7800780087ff86ff7a007a0085ff84ff7c007c0083ff82ff7e007e0081ff80ff800080007fff7eff820082007dff7cff840084007bff7aff8600860079ff78ff8800880077ff76ff8a008a0075ff74ff8c008c0073ff72ff8e008e0071ff70ff900090006fff6eff920092006dff6cff940094006bff6aff9600960069ff68ff9800980067ff66ff9a009a0065ff64ff9c009c0063ff62ff9e009e0061ff60ffa000a0005fff5effa200a2005dff5cffa400a4005bff5affa600a60059ff58ffa800a80057ff56ffaa00aa0055ff54ffac00ac0053ff52ffae00ae0051ff50ffb000b0004fff4effb200b2004dff4cffb400b4004bff4affb600b60049ff48ffb800b80047ff46ffba00ba0045ff44ffbc00bc0043ff42ffbe00be0041ff40ffc000c0003fff3effc200c2003dff3cffc400c4003bff3affc600c60039ff38ffc800c80037ff36ffca00ca0035ff34ffcc00cc0033ff32ffce00ce0031ff30ffd000d0002fff2effd200d2002dff2cffd400d4002bff2affd600d60029ff28ffd800d80027ff26ffda00da0025ff24ffdc00dc0023ff22ffde00de0021ff20ffe000e0001fff1effe200e2001dff1cffe400e4001bff1affe600e60019ff18ffe800e80017ff16ffea00ea0015ff14ffec00ec0013ff12ffee00ee0011ff10fff000f0000fff0efff200f2000dff0cfff400f4000bff0afff600f60009ff08fff800f80007ff06fffa00fa0005ff04fffc00fc00", fv::check17},
-    {"HEARTBEAT", 64, 65535, "aa550340ffff040040e2010000b3aad1", "40e20100", fv::check18},
+    {"HELLO", 1, 0, "aa55030100002b007c2736efc6e7f4010e1b28eb10359c9604de756078707b807e9081a084b087c08ad0eb1742fd0000c040f1913e2290", "7c2736efc6e7f4010e1b28eb10359c9604de756078707b807e9081a084b087c08ad0eb1742fd0000c040f1", fv::check0},
+    {"STATUS", 2, 1000, "aa550302e8035f00e5786f511cc300f8e5152c8bb0d5fad560609fc4fb1d5db5fbda1aa6fb97d896fb0000c03fe7c0449aaf96f513e734a68d1ed3f30008818d0ff9206a74fc4b250251056108710b81de11a114b14d721de120f167a2cd54181c05f3c9953c91b7194021", "e5786f511cc300f8e5152c8bb0d5fad560609fc4fb1d5db5fbda1aa6fb97d896fb0000c03fe7c0449aaf96f513e734a68d1ed3f30008818d0ff9206a74fc4b250251056108710b81de11a114b14d721de120f167a2cd54181c05f3c9953c91", fv::check1},
+    {"EVENT", 4, 2000, "aa550304d0070900c3f1dea212fb627df8d2f7774d", "c3f1dea212fb627df8", fv::check2},
+    {"NONCE", 5, 3000, "aa550305b80b13006844515e6b7885929facb9c6d3e0edfa07dad154b77c99", "6844515e6b7885929facb9c6d3e0edfa07dad1", fv::check3},
+    {"ACK", 6, 4000, "aa550306a00f050031a2082d527a63b840", "31a2082d52", fv::check4},
+    {"INIT_STEP", 7, 5000, "aa55030788130a005e83a450f2f2610ee3f2f09c3f3d", "5e83a450f2f2610ee3f2", fv::check5},
+    {"FILE_INFO", 8, 6000, "aa55030870171000d9ee92e1d62c82925064206dfad2fde2600d8e2e", "d9ee92e1d62c82925064206dfad2fde2", fv::check6},
+    {"FILE_CHUNK", 9, 7000, "aa550309581b0f00544b835093e4aa060000017f80feffefb8292a", "544b835093e4aa060000017f80feff", fv::check7},
+    {"HEARTBEAT", 64, 8000, "aa550340401f0400c71bef2dd6956592", "c71bef2d", fv::check8},
+    {"CLAIM_REQUEST", 65, 9000, "aa550341282300009cdd480d", "", fv::check9},
+    {"CLAIM", 66, 10000, "aa55034210272000f2ff0c192633404d5a6774818e9ba8b5f90613202d3a4754616e7b8895a2afbcd40a390d", "f2ff0c192633404d5a6774818e9ba8b5f90613202d3a4754616e7b8895a2afbc", fv::check10},
+    {"RELEASE", 67, 11000, "aa550343f82a0000ea0c0d5e", "", fv::check11},
+    {"ARM_REQUEST", 68, 12000, "aa550344e02e00005607897e", "", fv::check12},
+    {"ARM", 69, 13000, "aa550345c83222007d8a97a4b1becbd8e5f2ff0c1926334017d98b98a5b2bfccd9e6f3000d1a2734414e351c13af", "7d8a97a4b1becbd8e5f2ff0c1926334017d98b98a5b2bfccd9e6f3000d1a2734414e", fv::check13},
+    {"FIRE", 70, 14000, "aa550346b03620005663707d8a97a4b1becbd8e5f2ff0c195d6a7784919eabb8c5d2dfecf9061320c22d7f6e", "5663707d8a97a4b1becbd8e5f2ff0c195d6a7784919eabb8c5d2dfecf9061320", fv::check14},
+    {"ABORT", 71, 15000, "aa550347983a10002f3c495663707d8a97a4b1becbd8e5f27bd942c1", "2f3c495663707d8a97a4b1becbd8e5f2", fv::check15},
+    {"TARE", 72, 16000, "aa550348803e000024be799c", "", fv::check16},
+    {"SET_CALIB", 73, 17000, "aa55034968420800b0d552f0000048400aba6c4c", "b0d552f000004840", fv::check17},
+    {"GET_STATUS", 74, 18000, "aa55034a50460000356d0f9a", "", fv::check18},
+    {"RETRY_INIT", 75, 19000, "aa55034b384a00000d62e750", "", fv::check19},
+    {"REBOOT", 76, 20000, "aa55034c204e0000b1696370", "", fv::check20},
+    {"FILE_LIST", 77, 21000, "aa55034d08520000c49db93d", "", fv::check21},
+    {"FILE_READ", 78, 22000, "aa55034ef05509007b5c4c3b5d6aa4626cf01f484d", "7b5c4c3b5d6aa4626c", fv::check22},
+    {"SET_TIME", 79, 23000, "aa55034fd85906004826b390b93cf6aa9558", "4826b390b93c", fv::check23},
+    {"FILE_CHUNK", 9, 4242, "aa5503099210000400370040420f00f703030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdcfbf1f96", "00370040420f00f703030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bd", fv::check24},
+    {"HEARTBEAT", 64, 65535, "aa550340ffff040040e2010000b3aad1", "40e20100", fv::check25},
 };
 
 struct AuthVector { const char* name; uint8_t type; uint16_t seq; const char* key_hex; const char* payload_hex; };
@@ -287,10 +399,10 @@ static const AuthVector kAuthVectors[] = {
 
 struct RejectVector { const char* why; const char* frame_hex; arrow::v3::FrameStatus status; };
 static const RejectVector kRejectVectors[] = {
-    {"crc", "aa55030207002e00e5786f511cc300f8e5152cc9205ad984680b53bc06bcccf3a46d462b431ec062e1cf399a7fde90e1a0d8932078f80754e369", arrow::v3::FrameStatus::CRC},
-    {"version", "aa55020207002e00e5786f511cc300f8e5152cc9205ad984680b53bc06bcccf3a46d462b431ec062e1cf399a7fde90e1a0d8932078f80aa82f01", arrow::v3::FrameStatus::VERSION},
+    {"crc", "aa55030207005f00e5786f511cc300f8e5152c8bb0d5fad560609fc4fb1d5db5fbda1aa6fb97d896fb0000c03fe7c0449aaf96f513e734a68d1ed3f30008818d0ff9206a74fc4b250251056108710b81de11a114b14d721de120f167a2cd54181c05f3c9953c916b00170a", arrow::v3::FrameStatus::CRC},
+    {"version", "aa55020207005f00e5786f511cc300f8e5152c8bb0d5fad560609fc4fb1d5db5fbda1aa6fb97d896fb0000c03fe7c0449aaf96f513e734a68d1ed3f30008818d0ff9206a74fc4b250251056108710b81de11a114b14d721de120f167a2cd54181c05f3c9953c915470dc85", arrow::v3::FrameStatus::VERSION},
     {"length", "aa5503030000010400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003cc92c94", arrow::v3::FrameStatus::LENGTH},
-    {"sync", "ab55030207002e00e5786f511cc300f8e5152cc9205ad984680b53bc06bcccf3a46d462b431ec062e1cf399a7fde90e1a0d8932078f80754e368", arrow::v3::FrameStatus::SYNC},
-    {"truncated", "aa55030207002e00e5786f511cc300f8e5152cc9205ad984680b53bc06bcccf3a46d462b431ec062e1cf399a7fde90e1a0d8932078f80754e3", arrow::v3::FrameStatus::TRUNCATED},
-    {"trailing", "aa55030207002e00e5786f511cc300f8e5152cc9205ad984680b53bc06bcccf3a46d462b431ec062e1cf399a7fde90e1a0d8932078f80754e36800", arrow::v3::FrameStatus::TRAILING},
+    {"sync", "ab55030207005f00e5786f511cc300f8e5152c8bb0d5fad560609fc4fb1d5db5fbda1aa6fb97d896fb0000c03fe7c0449aaf96f513e734a68d1ed3f30008818d0ff9206a74fc4b250251056108710b81de11a114b14d721de120f167a2cd54181c05f3c9953c916b00170b", arrow::v3::FrameStatus::SYNC},
+    {"truncated", "aa55030207005f00e5786f511cc300f8e5152c8bb0d5fad560609fc4fb1d5db5fbda1aa6fb97d896fb0000c03fe7c0449aaf96f513e734a68d1ed3f30008818d0ff9206a74fc4b250251056108710b81de11a114b14d721de120f167a2cd54181c05f3c9953c916b0017", arrow::v3::FrameStatus::TRUNCATED},
+    {"trailing", "aa55030207005f00e5786f511cc300f8e5152c8bb0d5fad560609fc4fb1d5db5fbda1aa6fb97d896fb0000c03fe7c0449aaf96f513e734a68d1ed3f30008818d0ff9206a74fc4b250251056108710b81de11a114b14d721de120f167a2cd54181c05f3c9953c916b00170b00", arrow::v3::FrameStatus::TRAILING},
 };

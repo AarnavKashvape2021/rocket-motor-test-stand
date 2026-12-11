@@ -14,22 +14,29 @@ export const HEARTBEAT_MS = 200;
 export const LINK_TIMEOUT_MS = 1500;
 export const ACK_TIMEOUT_MS = 300;
 export const ACK_RETRIES = 3;
-export const STATUS_HZ = 10;
-export const DATA_PACKETS_HZ = 20;
-export const TELEMETRY_RATE_HZ = 1200;
-export const DATA_SAMPLES_PER_PACKET = 60;
+export const STATUS_HZ = 1;
 export const ARM_NONCE_TTL_MS = 10000;
 export const MAX_CLIENTS = 3;
+export const QUIET_MAX_MS = 20000;
+export const QUIET_RESUME_GRACE_MS = 5000;
+export const FILE_CHUNK_MAX = 1015;
+export const FILE_WINDOW = 8;
+export const PRETRIGGER_MS = 2000;
 export const KDF_SALT = "ARROW-psk-v3";
 
-export const State = Object.freeze({"IDLE": 0, "ARMED": 1, "COUNTDOWN": 2, "FIRING": 3, "POSTBURN": 4, "FAULT": 255});
-export const StatusFlag = Object.freeze({"KEY_ON": 0, "SD_OK": 1, "ADC_OK": 2, "BURST_WRITING": 3, "YOU_ARE_CONTROLLER": 4, "CONTROLLER_PRESENT": 5, "DOWNLOAD_ACTIVE": 6, "FAULT": 7, "PYRO_LOW_WARN": 8});
+export const State = Object.freeze({"IDLE": 0, "ARMED": 1, "COUNTDOWN": 2, "FIRING": 3, "POSTBURN": 4, "WAIT_LINK": 5, "INIT": 6, "WARNING": 7, "FAULT": 255});
+export const StatusFlag = Object.freeze({"KEY_ON": 0, "SD_OK": 1, "ADC_OK": 2, "BURST_WRITING": 3, "YOU_ARE_CONTROLLER": 4, "CONTROLLER_PRESENT": 5, "TRANSFER_ACTIVE": 6, "FAULT": 7, "PYRO_LOW_WARN": 8, "QUIET": 9, "BATTERY_LOW": 10, "READY_TO_ARM": 11});
 export const AckResult = Object.freeze({"OK": 0, "REJECTED": 1, "BAD_AUTH": 2, "BAD_STATE": 3, "NOT_CONTROLLER": 4, "BAD_NONCE": 5, "BAD_LENGTH": 6, "BUSY": 7, "FAULT": 8});
-export const Reason = Object.freeze({"NONE": 0, "KEY_OFF": 1, "PYRO_LOW": 2, "LINK_LOST": 3, "WINDOW_EXPIRED": 4, "BUTTON": 5, "CLIENT_ABORT": 6, "ADC_FAULT": 7, "NONCE_EXPIRED": 8, "DOWNLOAD_ACTIVE": 9, "SELFTEST_FAIL": 10});
-export const Event = Object.freeze({"ARMED": 1, "DISARMED": 2, "COUNTDOWN_START": 3, "WARNING": 4, "IGNITION": 5, "PULSE_END": 6, "BURST_CLOSED": 7, "POSTBURN_END": 8, "ABORT": 9, "FAULT": 10, "KEY_ON": 11, "KEY_OFF": 12, "CONTROLLER_CHANGED": 13});
+export const Reason = Object.freeze({"NONE": 0, "KEY_OFF": 1, "PYRO_LOW": 2, "LINK_LOST": 3, "WINDOW_EXPIRED": 4, "BUTTON": 5, "CLIENT_ABORT": 6, "ADC_FAULT": 7, "NONCE_EXPIRED": 8, "TRANSFER_ACTIVE": 9, "SELFTEST_FAIL": 10, "SD_FAIL": 11, "NO_CONTINUITY": 12, "CONTINUITY_LOST": 13, "INIT_FAIL": 14, "CUTOFF_TIMER": 15, "NOT_READY": 16, "SERIAL_INPUT": 17});
+export const Event = Object.freeze({"ARMED": 1, "DISARMED": 2, "COUNTDOWN_START": 3, "WARNING": 4, "IGNITION": 5, "PULSE_END": 6, "BURST_CLOSED": 7, "POSTBURN_END": 8, "ABORT": 9, "FAULT": 10, "KEY_ON": 11, "KEY_OFF": 12, "CONTROLLER_CHANGED": 13, "QUIET_START": 14, "QUIET_END": 15, "INIT_DONE": 16, "CONTINUITY_CHANGED": 17, "TRANSFER_DONE": 18});
+export const InitStep = Object.freeze({"SD": 1, "ADC_ID": 2, "SYOCAL": 3, "TARE": 4, "REGISTERS": 5, "ADC_RATE": 6, "SENSE": 7});
+export const InitResult = Object.freeze({"RUNNING": 0, "PASS": 1, "FAIL": 2, "INFO": 3});
+export const FileKind = Object.freeze({"BURST_BIN": 0, "BURST_JSON": 1, "SESSION_CSV": 2});
+export const FilePurpose = Object.freeze({"LISTING": 0, "READY": 1});
+export const ContState = Object.freeze({"UNKNOWN": 0, "GOOD": 1, "OPEN": 2, "SHORT": 3});
 export const NoncePurpose = Object.freeze({"CLAIM": 0, "ARM": 1});
 export const Role = Object.freeze({"SPECTATOR": 0, "CONTROLLER": 1});
-export const MsgType = Object.freeze({"HELLO": 1, "STATUS": 2, "DATA": 3, "EVENT": 4, "NONCE": 5, "ACK": 6, "HEARTBEAT": 64, "CLAIM_REQUEST": 65, "CLAIM": 66, "RELEASE": 67, "ARM_REQUEST": 68, "ARM": 69, "FIRE": 70, "ABORT": 71, "TARE": 72, "SET_CALIB": 73, "GET_STATUS": 74});
+export const MsgType = Object.freeze({"HELLO": 1, "STATUS": 2, "EVENT": 4, "NONCE": 5, "ACK": 6, "INIT_STEP": 7, "FILE_INFO": 8, "FILE_CHUNK": 9, "HEARTBEAT": 64, "CLAIM_REQUEST": 65, "CLAIM": 66, "RELEASE": 67, "ARM_REQUEST": 68, "ARM": 69, "FIRE": 70, "ABORT": 71, "TARE": 72, "SET_CALIB": 73, "GET_STATUS": 74, "RETRY_INIT": 75, "REBOOT": 76, "FILE_LIST": 77, "FILE_READ": 78, "SET_TIME": 79});
 
 export const MESSAGES = Object.freeze({
   "HELLO": {
@@ -57,12 +64,12 @@ export const MESSAGES = Object.freeze({
         "u8"
       ],
       [
-        "sample_rate",
-        "u32"
+        "state",
+        "u8"
       ],
       [
-        "telem_rate",
-        "u16"
+        "sample_rate",
+        "u32"
       ],
       [
         "countdown_s",
@@ -81,7 +88,19 @@ export const MESSAGES = Object.freeze({
         "u16"
       ],
       [
+        "capture_s",
+        "u16"
+      ],
+      [
+        "pretrigger_ms",
+        "u16"
+      ],
+      [
         "postburn_s",
+        "u16"
+      ],
+      [
+        "quiet_max_ms",
         "u16"
       ],
       [
@@ -121,23 +140,51 @@ export const MESSAGES = Object.freeze({
         "u32"
       ],
       [
-        "pyro_bus_mv",
+        "fault_reason",
+        "u8"
+      ],
+      [
+        "last_abort_reason",
+        "u8"
+      ],
+      [
+        "init_pass_mask",
+        "u8"
+      ],
+      [
+        "init_fail_mask",
+        "u8"
+      ],
+      [
+        "lc_n",
         "u16"
       ],
       [
-        "adc_sps",
-        "u32"
+        "lc_mean",
+        "i32"
       ],
       [
-        "adc_chk_errs",
-        "u32"
+        "lc_min",
+        "i32"
+      ],
+      [
+        "lc_max",
+        "i32"
+      ],
+      [
+        "tare_offset",
+        "i32"
+      ],
+      [
+        "cal_scale",
+        "f32"
+      ],
+      [
+        "adc_sps",
+        "u16"
       ],
       [
         "drdy_miss",
-        "u32"
-      ],
-      [
-        "ring_drops",
         "u32"
       ],
       [
@@ -149,6 +196,62 @@ export const MESSAGES = Object.freeze({
         "u32"
       ],
       [
+        "adc_resets",
+        "u16"
+      ],
+      [
+        "sd_free_mb",
+        "u32"
+      ],
+      [
+        "sd_write_errs",
+        "u16"
+      ],
+      [
+        "ring_drops",
+        "u32"
+      ],
+      [
+        "ring_depth",
+        "u8"
+      ],
+      [
+        "sd_max_stall_ms",
+        "u16"
+      ],
+      [
+        "burst_number",
+        "u16"
+      ],
+      [
+        "pyro_bus_mv",
+        "u16"
+      ],
+      [
+        "battery_mv",
+        "u16"
+      ],
+      [
+        "cont_state",
+        "u8"
+      ],
+      [
+        "cont1_mv",
+        "u16"
+      ],
+      [
+        "cont2_mv",
+        "u16"
+      ],
+      [
+        "rssi_neg_dbm",
+        "u8"
+      ],
+      [
+        "clients",
+        "u8"
+      ],
+      [
         "rx_crc_errs",
         "u16"
       ],
@@ -157,44 +260,19 @@ export const MESSAGES = Object.freeze({
         "u16"
       ],
       [
-        "last_abort_reason",
-        "u8"
+        "echo_client_ms",
+        "u32"
       ],
       [
-        "echo_client_ms",
+        "heap_free",
+        "u32"
+      ],
+      [
+        "heap_min",
         "u32"
       ]
     ],
     "tail": null,
-    "auth": null
-  },
-  "DATA": {
-    "type": 3,
-    "dir": "stand",
-    "fields": [
-      [
-        "first_t_us",
-        "u32"
-      ],
-      [
-        "sample_index",
-        "u32"
-      ],
-      [
-        "decim",
-        "u16"
-      ],
-      [
-        "n",
-        "u16"
-      ]
-    ],
-    "tail": {
-      "name": "mean_raw",
-      "kind": "i32",
-      "count_field": "n",
-      "max": 253
-    },
     "auth": null
   },
   "EVENT": {
@@ -259,6 +337,95 @@ export const MESSAGES = Object.freeze({
       ]
     ],
     "tail": null,
+    "auth": null
+  },
+  "INIT_STEP": {
+    "type": 7,
+    "dir": "stand",
+    "fields": [
+      [
+        "step",
+        "u8"
+      ],
+      [
+        "result",
+        "u8"
+      ],
+      [
+        "value",
+        "i32"
+      ],
+      [
+        "value2",
+        "i32"
+      ]
+    ],
+    "tail": null,
+    "auth": null
+  },
+  "FILE_INFO": {
+    "type": 8,
+    "dir": "stand",
+    "fields": [
+      [
+        "kind",
+        "u8"
+      ],
+      [
+        "number",
+        "u16"
+      ],
+      [
+        "size",
+        "u32"
+      ],
+      [
+        "crc32",
+        "u32"
+      ],
+      [
+        "purpose",
+        "u8"
+      ],
+      [
+        "index",
+        "u16"
+      ],
+      [
+        "total",
+        "u16"
+      ]
+    ],
+    "tail": null,
+    "auth": null
+  },
+  "FILE_CHUNK": {
+    "type": 9,
+    "dir": "stand",
+    "fields": [
+      [
+        "kind",
+        "u8"
+      ],
+      [
+        "number",
+        "u16"
+      ],
+      [
+        "offset",
+        "u32"
+      ],
+      [
+        "n",
+        "u16"
+      ]
+    ],
+    "tail": {
+      "name": "data",
+      "kind": "u8",
+      "count_field": "n",
+      "max": 1015
+    },
     "auth": null
   },
   "HEARTBEAT": {
@@ -385,6 +552,67 @@ export const MESSAGES = Object.freeze({
     "type": 74,
     "dir": "client",
     "fields": [],
+    "tail": null,
+    "auth": null
+  },
+  "RETRY_INIT": {
+    "type": 75,
+    "dir": "client",
+    "fields": [],
+    "tail": null,
+    "auth": null
+  },
+  "REBOOT": {
+    "type": 76,
+    "dir": "client",
+    "fields": [],
+    "tail": null,
+    "auth": null
+  },
+  "FILE_LIST": {
+    "type": 77,
+    "dir": "client",
+    "fields": [],
+    "tail": null,
+    "auth": null
+  },
+  "FILE_READ": {
+    "type": 78,
+    "dir": "client",
+    "fields": [
+      [
+        "kind",
+        "u8"
+      ],
+      [
+        "number",
+        "u16"
+      ],
+      [
+        "offset",
+        "u32"
+      ],
+      [
+        "len",
+        "u16"
+      ]
+    ],
+    "tail": null,
+    "auth": null
+  },
+  "SET_TIME": {
+    "type": 79,
+    "dir": "client",
+    "fields": [
+      [
+        "unix_s",
+        "u32"
+      ],
+      [
+        "ms",
+        "u16"
+      ]
+    ],
     "tail": null,
     "auth": null
   }

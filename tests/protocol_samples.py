@@ -6,6 +6,7 @@ equal in every language after a round trip.
 from core.protocol_v3 import defs
 
 TAIL_SAMPLE = [-1_090_000, -1, 0, 1, 2_147_483_647, -2_147_483_647]
+TAIL_SAMPLE_U8 = [0, 1, 127, 128, 254, 255]
 
 
 def _sample(kind: str, seed: int):
@@ -27,16 +28,16 @@ def sample_fields(name: str) -> dict:
     m = defs.MESSAGES[name]
     out = {f: _sample(k, m["type"] * 31 + i) for i, (f, k) in enumerate(m["fields"])}
     if m["tail"]:
-        out[m["tail"]["count_field"]] = len(TAIL_SAMPLE)
-        out[m["tail"]["name"]] = list(TAIL_SAMPLE)
+        items = TAIL_SAMPLE_U8 if m["tail"]["kind"] == "u8" else TAIL_SAMPLE
+        out[m["tail"]["count_field"]] = len(items)
+        out[m["tail"]["name"]] = list(items)
     return out
 
 
-def data_max_fields() -> dict:
-    """A DATA payload of exactly MAX_PAYLOAD bytes (n = 253)."""
-    items = [(-1) ** j * j * 65537 for j in range(253)]
-    return {"first_t_us": 1_000_000, "sample_index": 4_294_967_295, "decim": 32,
-            "n": len(items), "mean_raw": items}
+def file_chunk_max_fields() -> dict:
+    # A FILE_CHUNK of exactly MAX_PAYLOAD bytes (n = FILE_CHUNK_MAX = 1015).
+    data = [(j * 7 + 3) & 0xFF for j in range(1015)]
+    return {"kind": 0, "number": 55, "offset": 1_000_000, "n": len(data), "data": data}
 
 
 # Known answers (computed with Python's stdlib; Task 5 re-asserts them at generation time).

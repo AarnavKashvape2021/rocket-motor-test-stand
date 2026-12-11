@@ -15,12 +15,14 @@ HEARTBEAT_MS = 200
 LINK_TIMEOUT_MS = 1500
 ACK_TIMEOUT_MS = 300
 ACK_RETRIES = 3
-STATUS_HZ = 10
-DATA_PACKETS_HZ = 20
-TELEMETRY_RATE_HZ = 1200
-DATA_SAMPLES_PER_PACKET = 60
+STATUS_HZ = 1
 ARM_NONCE_TTL_MS = 10000
 MAX_CLIENTS = 3
+QUIET_MAX_MS = 20000
+QUIET_RESUME_GRACE_MS = 5000
+FILE_CHUNK_MAX = 1015
+FILE_WINDOW = 8
+PRETRIGGER_MS = 2000
 SYNC = bytes((SYNC0, SYNC1))
 KDF_SALT = b'ARROW-psk-v3'
 
@@ -31,6 +33,9 @@ class State(IntEnum):
     COUNTDOWN = 2
     FIRING = 3
     POSTBURN = 4
+    WAIT_LINK = 5
+    INIT = 6
+    WARNING = 7
     FAULT = 255
 
 
@@ -41,9 +46,12 @@ class StatusFlag(IntEnum):
     BURST_WRITING = 3
     YOU_ARE_CONTROLLER = 4
     CONTROLLER_PRESENT = 5
-    DOWNLOAD_ACTIVE = 6
+    TRANSFER_ACTIVE = 6
     FAULT = 7
     PYRO_LOW_WARN = 8
+    QUIET = 9
+    BATTERY_LOW = 10
+    READY_TO_ARM = 11
 
 
 class AckResult(IntEnum):
@@ -68,8 +76,15 @@ class Reason(IntEnum):
     CLIENT_ABORT = 6
     ADC_FAULT = 7
     NONCE_EXPIRED = 8
-    DOWNLOAD_ACTIVE = 9
+    TRANSFER_ACTIVE = 9
     SELFTEST_FAIL = 10
+    SD_FAIL = 11
+    NO_CONTINUITY = 12
+    CONTINUITY_LOST = 13
+    INIT_FAIL = 14
+    CUTOFF_TIMER = 15
+    NOT_READY = 16
+    SERIAL_INPUT = 17
 
 
 class Event(IntEnum):
@@ -86,6 +101,46 @@ class Event(IntEnum):
     KEY_ON = 11
     KEY_OFF = 12
     CONTROLLER_CHANGED = 13
+    QUIET_START = 14
+    QUIET_END = 15
+    INIT_DONE = 16
+    CONTINUITY_CHANGED = 17
+    TRANSFER_DONE = 18
+
+
+class InitStep(IntEnum):
+    SD = 1
+    ADC_ID = 2
+    SYOCAL = 3
+    TARE = 4
+    REGISTERS = 5
+    ADC_RATE = 6
+    SENSE = 7
+
+
+class InitResult(IntEnum):
+    RUNNING = 0
+    PASS = 1
+    FAIL = 2
+    INFO = 3
+
+
+class FileKind(IntEnum):
+    BURST_BIN = 0
+    BURST_JSON = 1
+    SESSION_CSV = 2
+
+
+class FilePurpose(IntEnum):
+    LISTING = 0
+    READY = 1
+
+
+class ContState(IntEnum):
+    UNKNOWN = 0
+    GOOD = 1
+    OPEN = 2
+    SHORT = 3
 
 
 class NoncePurpose(IntEnum):
@@ -101,10 +156,12 @@ class Role(IntEnum):
 class MsgType(IntEnum):
     HELLO = 1
     STATUS = 2
-    DATA = 3
     EVENT = 4
     NONCE = 5
     ACK = 6
+    INIT_STEP = 7
+    FILE_INFO = 8
+    FILE_CHUNK = 9
     HEARTBEAT = 64
     CLAIM_REQUEST = 65
     CLAIM = 66
@@ -116,15 +173,22 @@ class MsgType(IntEnum):
     TARE = 72
     SET_CALIB = 73
     GET_STATUS = 74
+    RETRY_INIT = 75
+    REBOOT = 76
+    FILE_LIST = 77
+    FILE_READ = 78
+    SET_TIME = 79
 
 
 MESSAGES = {
-    'HELLO': {'type': 1, 'dir': 'stand', 'fields': (('proto', 'u8'), ('fw_build', 'u32'), ('mac', 'bytes6'), ('client_id', 'u8'), ('role', 'u8'), ('sample_rate', 'u32'), ('telem_rate', 'u16'), ('countdown_s', 'u16'), ('warn_s', 'u16'), ('arm_window_s', 'u16'), ('pulse_ms', 'u16'), ('postburn_s', 'u16'), ('cal_offset', 'i32'), ('cal_scale', 'f32'), ('max_clients', 'u8')), 'tail': None, 'auth': None},
-    'STATUS': {'type': 2, 'dir': 'stand', 'fields': (('uptime_ms', 'u32'), ('state', 'u8'), ('flags', 'u16'), ('state_remaining_ms', 'u32'), ('pyro_bus_mv', 'u16'), ('adc_sps', 'u32'), ('adc_chk_errs', 'u32'), ('drdy_miss', 'u32'), ('ring_drops', 'u32'), ('pga_alm', 'u32'), ('ref_alm', 'u32'), ('rx_crc_errs', 'u16'), ('rx_seq_gaps', 'u16'), ('last_abort_reason', 'u8'), ('echo_client_ms', 'u32')), 'tail': None, 'auth': None},
-    'DATA': {'type': 3, 'dir': 'stand', 'fields': (('first_t_us', 'u32'), ('sample_index', 'u32'), ('decim', 'u16'), ('n', 'u16')), 'tail': {'name': 'mean_raw', 'kind': 'i32', 'count_field': 'n', 'max': 253}, 'auth': None},
+    'HELLO': {'type': 1, 'dir': 'stand', 'fields': (('proto', 'u8'), ('fw_build', 'u32'), ('mac', 'bytes6'), ('client_id', 'u8'), ('role', 'u8'), ('state', 'u8'), ('sample_rate', 'u32'), ('countdown_s', 'u16'), ('warn_s', 'u16'), ('arm_window_s', 'u16'), ('pulse_ms', 'u16'), ('capture_s', 'u16'), ('pretrigger_ms', 'u16'), ('postburn_s', 'u16'), ('quiet_max_ms', 'u16'), ('cal_offset', 'i32'), ('cal_scale', 'f32'), ('max_clients', 'u8')), 'tail': None, 'auth': None},
+    'STATUS': {'type': 2, 'dir': 'stand', 'fields': (('uptime_ms', 'u32'), ('state', 'u8'), ('flags', 'u16'), ('state_remaining_ms', 'u32'), ('fault_reason', 'u8'), ('last_abort_reason', 'u8'), ('init_pass_mask', 'u8'), ('init_fail_mask', 'u8'), ('lc_n', 'u16'), ('lc_mean', 'i32'), ('lc_min', 'i32'), ('lc_max', 'i32'), ('tare_offset', 'i32'), ('cal_scale', 'f32'), ('adc_sps', 'u16'), ('drdy_miss', 'u32'), ('pga_alm', 'u32'), ('ref_alm', 'u32'), ('adc_resets', 'u16'), ('sd_free_mb', 'u32'), ('sd_write_errs', 'u16'), ('ring_drops', 'u32'), ('ring_depth', 'u8'), ('sd_max_stall_ms', 'u16'), ('burst_number', 'u16'), ('pyro_bus_mv', 'u16'), ('battery_mv', 'u16'), ('cont_state', 'u8'), ('cont1_mv', 'u16'), ('cont2_mv', 'u16'), ('rssi_neg_dbm', 'u8'), ('clients', 'u8'), ('rx_crc_errs', 'u16'), ('rx_seq_gaps', 'u16'), ('echo_client_ms', 'u32'), ('heap_free', 'u32'), ('heap_min', 'u32')), 'tail': None, 'auth': None},
     'EVENT': {'type': 4, 'dir': 'stand', 'fields': (('t_us', 'u32'), ('code', 'u8'), ('arg', 'i32')), 'tail': None, 'auth': None},
     'NONCE': {'type': 5, 'dir': 'stand', 'fields': (('purpose', 'u8'), ('nonce', 'bytes16'), ('expires_ms', 'u16')), 'tail': None, 'auth': None},
     'ACK': {'type': 6, 'dir': 'stand', 'fields': (('acked_seq', 'u16'), ('acked_type', 'u8'), ('result', 'u8'), ('detail', 'u8')), 'tail': None, 'auth': None},
+    'INIT_STEP': {'type': 7, 'dir': 'stand', 'fields': (('step', 'u8'), ('result', 'u8'), ('value', 'i32'), ('value2', 'i32')), 'tail': None, 'auth': None},
+    'FILE_INFO': {'type': 8, 'dir': 'stand', 'fields': (('kind', 'u8'), ('number', 'u16'), ('size', 'u32'), ('crc32', 'u32'), ('purpose', 'u8'), ('index', 'u16'), ('total', 'u16')), 'tail': None, 'auth': None},
+    'FILE_CHUNK': {'type': 9, 'dir': 'stand', 'fields': (('kind', 'u8'), ('number', 'u16'), ('offset', 'u32'), ('n', 'u16')), 'tail': {'name': 'data', 'kind': 'u8', 'count_field': 'n', 'max': 1015}, 'auth': None},
     'HEARTBEAT': {'type': 64, 'dir': 'client', 'fields': (('client_ms', 'u32'),), 'tail': None, 'auth': None},
     'CLAIM_REQUEST': {'type': 65, 'dir': 'client', 'fields': (), 'tail': None, 'auth': None},
     'CLAIM': {'type': 66, 'dir': 'client', 'fields': (('nonce', 'bytes16'), ('mac', 'bytes16')), 'tail': None, 'auth': 'hmac'},
@@ -136,4 +200,9 @@ MESSAGES = {
     'TARE': {'type': 72, 'dir': 'client', 'fields': (), 'tail': None, 'auth': None},
     'SET_CALIB': {'type': 73, 'dir': 'client', 'fields': (('offset', 'i32'), ('scale', 'f32')), 'tail': None, 'auth': None},
     'GET_STATUS': {'type': 74, 'dir': 'client', 'fields': (), 'tail': None, 'auth': None},
+    'RETRY_INIT': {'type': 75, 'dir': 'client', 'fields': (), 'tail': None, 'auth': None},
+    'REBOOT': {'type': 76, 'dir': 'client', 'fields': (), 'tail': None, 'auth': None},
+    'FILE_LIST': {'type': 77, 'dir': 'client', 'fields': (), 'tail': None, 'auth': None},
+    'FILE_READ': {'type': 78, 'dir': 'client', 'fields': (('kind', 'u8'), ('number', 'u16'), ('offset', 'u32'), ('len', 'u16')), 'tail': None, 'auth': None},
+    'SET_TIME': {'type': 79, 'dir': 'client', 'fields': (('unix_s', 'u32'), ('ms', 'u16')), 'tail': None, 'auth': None},
 }

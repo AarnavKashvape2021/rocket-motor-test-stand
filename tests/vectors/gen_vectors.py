@@ -91,7 +91,7 @@ def build_vectors() -> dict:
 
     frames = [_frame_vector(name, (i * 1000) % 65536, S.sample_fields(name))
               for i, name in enumerate(defs.MESSAGES)]
-    frames.append(_frame_vector("DATA", 4242, S.data_max_fields()))
+    frames.append(_frame_vector("FILE_CHUNK", 4242, S.file_chunk_max_fields()))
     frames.append(_frame_vector("HEARTBEAT", 0xFFFF, {"client_ms": 123456}))
 
     return {
@@ -116,6 +116,27 @@ def build_vectors() -> dict:
             _auth_vector("FIRE", 0xFFFF, key, {"nonce": bytes(range(32, 48))}),
         ],
         "rejects": _rejects(),
+        "fields": _fields(),
+    }
+
+
+# Shared cases for core/protocol_v3/fields.py and src/protocol/fields.h:
+# [name, ok, kind, number]. Invalid names cover paths, case, digit counts and suffixes.
+FILE_NAME_CASES = [
+    ["BURST_0055.bin", True, 0, 55], ["BURST_0055.json", True, 1, 55], ["ARROW_0001.csv", True, 2, 1],
+    ["BURST_10000.bin", True, 0, 10000], ["ARROW_65535.csv", True, 2, 65535], ["BURST_0000.json", True, 1, 0],
+    ["ARROW_65536.csv", False, 0, 0], ["BURST_123456.bin", False, 0, 0], ["BURST_001.bin", False, 0, 0],
+    ["burst_0055.bin", False, 0, 0], ["BURST_0055.BIN", False, 0, 0], ["../BURST_0055.bin", False, 0, 0],
+    ["/BURST_0055.bin", False, 0, 0], ["BURST_0055.bin.bak", False, 0, 0], ["BURST_0055.csv", False, 0, 0],
+    ["ARROW_0055.json", False, 0, 0], ["BURST_00a5.bin", False, 0, 0], ["", False, 0, 0],
+    ["BURST_0055.bin/..", False, 0, 0], ["BURST_ 055.bin", False, 0, 0],
+]
+
+
+def _fields() -> dict:
+    return {
+        "file_names": FILE_NAME_CASES,
+        "cont_state": [[a, b, (a & 3) | ((b & 3) << 2)] for a in range(4) for b in range(4)],
     }
 
 
@@ -197,10 +218,23 @@ def render_cpp_frames(v: dict) -> str:
     return "\n".join(L)
 
 
+def render_cpp_fields(v: dict) -> str:
+    L = [f"// {GEN_HEADER}", "#pragma once", "#include <cstdint>", "",
+         "struct FileNameVector { const char* name; bool ok; uint8_t kind; uint16_t number; };",
+         "static const FileNameVector kFileNameVectors[] = {"]
+    L += [f'    {{"{n}", {"true" if ok else "false"}, {k}, {num}}},' for n, ok, k, num in v["fields"]["file_names"]]
+    L += ["};", "", "struct ContStateVector { uint8_t j9; uint8_t j10; uint8_t packed; };",
+          "static const ContStateVector kContStateVectors[] = {"]
+    L += [f"    {{{a}, {b}, {c}}}," for a, b, c in v["fields"]["cont_state"]]
+    L += ["};", ""]
+    return "\n".join(L)
+
+
 OUTPUTS: dict[Path, Callable[[dict], str]] = {
     HERE / "protocol_v3.json": render_json,
     ROOT / "tests" / "firmware_host" / "vectors_crypto.h": render_cpp_crypto,
     ROOT / "tests" / "firmware_host" / "vectors_frames.h": render_cpp_frames,
+    ROOT / "tests" / "firmware_host" / "vectors_fields.h": render_cpp_fields,
 }
 
 
