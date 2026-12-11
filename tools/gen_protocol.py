@@ -177,6 +177,9 @@ def _render_cpp_message(m: dict) -> list[str]:
 
 def render_cpp(spec: dict) -> str:
     L = [f"// {HEADER}", "#pragma once", "#include <cstddef>", "#include <cstdint>", "#include <cstring>", "",
+         "// Arduino's FS.h defines FILE_READ/FILE_WRITE as macros; keep them out of this header.",
+         "#pragma push_macro(\"FILE_READ\")", "#pragma push_macro(\"FILE_WRITE\")",
+         "#undef FILE_READ", "#undef FILE_WRITE", "",
          "namespace arrow {", "namespace v3 {", ""]
     L += [f"constexpr uint32_t {k} = {v};" for k, v in spec["constants"].items()]
     L += [f'constexpr char {k}[] = "{v}";' for k, v in spec["strings"].items()]
@@ -188,7 +191,10 @@ def render_cpp(spec: dict) -> str:
     L += CPP_WIRE.splitlines() + [""]
     for m in spec["messages"]:
         L += _render_cpp_message(m)
-    L += ["}  // namespace v3", "}  // namespace arrow", ""]
+    L += ["// For code that includes FS.h (where FILE_READ is a macro) before using the type.",
+          "constexpr uint8_t MSG_FILE_READ = MsgType::FILE_READ;", "",
+          "}  // namespace v3", "}  // namespace arrow", "",
+          "#pragma pop_macro(\"FILE_WRITE\")", "#pragma pop_macro(\"FILE_READ\")", ""]
     return "\n".join(L)
 
 

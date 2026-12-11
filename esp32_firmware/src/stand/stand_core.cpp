@@ -487,6 +487,15 @@ void StandCore::announceReady() {
     sendMsg(0, MsgType::FILE_INFO, readyJson_);
 }
 
+void StandCore::localAbort(uint8_t reason) {
+    now_ = hw_.nowMs();
+    if (state_ == State::FIRING) {
+        if (hw_.pulseLive()) hw_.cutPulse();
+    } else if (state_ == State::ARMED || state_ == State::COUNTDOWN || state_ == State::WARNING) {
+        abortTo(reason);
+    }
+}
+
 void StandCore::keyChanged(bool on) {
     event(on ? Event::KEY_ON : Event::KEY_OFF, on ? hw_.busMv() : 0);
 }

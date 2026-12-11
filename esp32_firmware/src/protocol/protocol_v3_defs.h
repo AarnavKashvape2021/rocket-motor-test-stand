@@ -4,6 +4,12 @@
 #include <cstdint>
 #include <cstring>
 
+// Arduino's FS.h defines FILE_READ/FILE_WRITE as macros; keep them out of this header.
+#pragma push_macro("FILE_READ")
+#pragma push_macro("FILE_WRITE")
+#undef FILE_READ
+#undef FILE_WRITE
+
 namespace arrow {
 namespace v3 {
 
@@ -852,5 +858,11 @@ inline bool decode(const uint8_t* p, size_t len, SetTimeMsg& m) {
     return true;
 }
 
+// For code that includes FS.h (where FILE_READ is a macro) before using the type.
+constexpr uint8_t MSG_FILE_READ = MsgType::FILE_READ;
+
 }  // namespace v3
 }  // namespace arrow
+
+#pragma pop_macro("FILE_WRITE")
+#pragma pop_macro("FILE_READ")

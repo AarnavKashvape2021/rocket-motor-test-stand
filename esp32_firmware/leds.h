@@ -9,7 +9,7 @@
 
 class LEDs {
 public:
-    LEDs() : _state(STATE_IDLE), _buzzing(false) {}
+    LEDs() : _state(STATE_WAIT_LINK), _buzzing(false) {}
 
     // Set pin modes and turn everything off. Call once from setup().
     void begin();

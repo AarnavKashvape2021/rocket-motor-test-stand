@@ -114,42 +114,53 @@ the stand halts (the red LED cannot light either). Connect the battery for every
 
 ---
 
-## Operating it: serial commands
+## Operating it: the desktop app over WiFi
 
-The PCB has no button. Until the protocol-v3 remote link exists, open a serial monitor
-at **115200** with the line ending set to **Newline** (or Both NL & CR) and type:
+The stand hosts its own WiFi network and the desktop app runs everything from there
+(design: `docs/superpowers/specs/2026-12-11-arrow-wireless-link-design.md`).
 
-| Command | Does |
-|---|---|
-| `FIRE` | IDLE only. Starts the 30 s countdown, or says why it refused |
-| `STATUS` | key, bus and battery voltage, continuity per channel |
-| `ABORT` | aborts (any input does, see below) |
-| `HELP` | lists the commands |
+**Once, before the first build:** `python tools/make_secrets.py` writes `secrets.h` (WiFi
+passphrase and the key derived from your control passphrase; gitignored). Without it the
+stand builds with `secrets.example.h` and boots into **FAULT** (`SELFTEST_FAIL`), so it can
+never be armed with the example key. In the app, Settings > Control key takes the same
+control passphrase; the fingerprints must match.
 
-`FIRE` is accepted only when **all** of these hold:
+**Each session:**
 
-- the arm key is ON (pyro bus above 6.0 V for 50 ms)
-- the pyro bus is at least 9.0 V (3.0 V/cell; refused as `PYRO_LOW`)
-- at least one igniter reads `GOOD`. The channels that read `GOOD` at that moment are
-  latched and are the only ones fired. An empty terminal is never fired.
+1. Power the stand: gates LOW, LED/buzzer self-test, then **WAIT_LINK** (blue blink every
+   2 s). The ADC, tare and SD card are not touched yet.
+2. Join the **ARROW-Stand** WiFi network on the laptop and connect in the app
+   (192.168.4.1). Taking control starts the **start-up checks**: SD card, ADS1262 ID,
+   offset cal, tare, register read-back, sample rate, arm key and igniters. Each appears in
+   the app as it passes or fails. A failure leaves the stand in **FAULT** with the reason
+   (most often: main battery not connected, so the ADC does not answer); fix it and press
+   **Retry start-up checks**.
+3. IDLE: the app shows thrust and every subsystem once a second.
+4. **ARM** (app) then **HOLD TO FIRE** (1.5 s) starts the stand's 30 s countdown, red solid
+   and buzzer for the last 5 s. ARM needs: you in control, checks passed, SD card ready,
+   arm key ON, pyro bus at least 9.0 V, continuity on at least one igniter, no download
+   running. The channels with continuity at FIRE are the ones fired.
+5. At **T-0** the gates fire for 2.0 s (cut by a GPTimer interrupt) and the stand goes
+   **radio-silent** until the burst file is closed (capture 2 s before T-0 to 12 s after,
+   20 s cap). ABORT still works in that window.
+6. The stand announces `BURST_nnnn.bin` + `.json`; the app downloads them, checks the
+   CRC-32, saves them to Documents/ARROW/tests/ and opens Results.
 
-```
-IDLE --FIRE--> COUNTDOWN (25 s, red 2 Hz) --> WARNING (5 s, red solid + buzzer)
-     --> FIRING (12 s capture, 2 s MOSFET pulse) --> POSTBURN (20 s) --> IDLE
-```
+**Aborts** (gates LOW at once): ABORT in the app, Esc or Space in the app, the arm key
+OFF, a latched igniter losing continuity, the arm window running out, the app's link lost
+for 1.5 s (armed or counting down), and **any byte on the USB serial port**. During FIRING
+an abort cuts the pulse and the capture continues; losing the link does not cut a pulse
+that is already timed by hardware.
 
-**Aborts.** During COUNTDOWN and WARNING, **any input** aborts to IDLE: a bare Enter
-works. So does the arm key going OFF (bus below 4.0 V for 20 ms), or a latched channel
-losing continuity. During FIRING, any input or the key going OFF **cuts the pulse**
-(gates LOW at once). The capture keeps running so the burn is still recorded, and
-`PULSE_CUT` goes into the CSV and `pulse_cut_t_us` into the sidecar.
-
-**Pulling the USB cable does not abort.** A UART cannot tell the host went away. The arm
-key always works, because it removes the ignition energy in hardware.
+**No app? Practise first:** `python tools/stand_sim.py` runs a simulated stand on the
+laptop; the app's Settings has a button for it too.
 
 **Continuity** is read from each igniter's low side as a ratio to the bus: ≥ 0.80 is
 `GOOD`, < 0.40 is `OPEN`, and in between is `UNKNOWN`. It needs the key ON (no bus, no
 measurement), and it cannot tell an intact igniter from a dead short.
+
+**Bench checks before a live fire:** the wireless spec, section 15 (B1-B12), with the
+igniter replaced by a dummy load.
 
 ---
 

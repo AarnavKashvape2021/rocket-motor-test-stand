@@ -98,6 +98,9 @@ public:
     void raiseFault(uint8_t reason);
     // Call every few ms (the firmware's state task runs it every 2 ms).
     void tick();
+    // An abort from the stand itself (a keystroke on the USB serial port): like ABORT but
+    // needs no nonce, because it comes from someone at the stand.
+    void localAbort(uint8_t reason);
     // Physical-input events for the activity feed (the state rules read Hardware directly).
     void keyChanged(bool on);
     void continuityChanged(uint8_t packed);

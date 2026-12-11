@@ -86,6 +86,7 @@
 
 #include <Arduino.h>
 #include <stdint.h>
+#include "src/protocol/protocol_v3_defs.h"
 
 // -- ADS1262 SPI bus (VSPI / SPI3) -----------------------------------------
 // The PCB uses VSPI's default pins (18/19/23/5).
@@ -270,41 +271,68 @@ constexpr uint16_t POSTBURN_DECIMATE = ADS_DATA_RATE_SPS / 200;  // 200 SPS duri
 static_assert(ADS_DATA_RATE_SPS % 200 == 0, "CSV decimation needs a rate divisible by 200");
 
 // -- Burst ring buffer (RAM, between the two cores) -------------------------
-// Frames are 4096 B; the ring must be a power of two. 32 frames = 128 KB of DRAM. At
-// 4800 SPS a frame spans 212 ms, so the ring absorbs ~6.8 s of SD stall — far beyond a
-// consumer card's worst garbage-collection pause (it was ~0.85 s at 38400 SPS). Raise if
-// you see droppedFrames in the log, but watch free heap: the WROOM-32 has ~320 KB of DRAM.
-constexpr uint32_t BURST_RING_FRAMES = 32;
+// Frames are 4096 B; the ring must be a power of two. 16 frames = 64 KB of DRAM. At
+// 4800 SPS a frame spans 212 ms, so the ring absorbs ~3.4 s of SD stall, against a worst
+// card stall of ~250 ms seen on the bench. It was 32 (128 KB) before WiFi: the WiFi stack,
+// httpd and the new task stacks need that DRAM, and the WROOM-32 has only ~320 KB.
+constexpr uint32_t BURST_RING_FRAMES = 16;
 static_assert((BURST_RING_FRAMES & (BURST_RING_FRAMES - 1)) == 0,
               "BURST_RING_FRAMES must be a power of two");
 
-// -- Task layout ------------------------------------------------------------
-// Core 0 is otherwise idle (no WiFi/BT), so the ADC task owns it outright and
-// busy-polls DRDY for minimum latency. Core 1 runs everything else.
-constexpr BaseType_t  ADC_TASK_CORE    = 0;
-constexpr BaseType_t  WORKER_TASK_CORE = 1;
+// -- Task layout (wireless spec section 12) -----------------------------------
+// The WiFi and lwIP tasks are pinned to core 0 in this core build (sdkconfig), so the ADC
+// busy-poll moves to core 1, alone. Everything else shares core 0:
+//   WiFi 23, lwIP 18 (IDF)  >  stateTask 10  >  commsTask 8  >  httpd 6  >  initTask 4
+//   >  sdTask 3  >  diagTask 1
+// stateTask outranks comms, httpd and SD, so neither network traffic nor a card stall can
+// delay an abort. WiFi outranks it, which is why the pyro cutoff is a GPTimer interrupt
+// (ignition.cpp), not a task.
+// !! ADC_TASK_PRIO stays below 22 (esp_timer's priority) so nothing time-critical in the
+// IDF can be starved on core 1 by the busy-poll; the IPC task (24) still preempts it.
+constexpr BaseType_t  ADC_TASK_CORE    = 1;
+constexpr BaseType_t  WORKER_TASK_CORE = 0;
 constexpr uint32_t    ADC_TASK_STACK   = 4096;
 constexpr uint32_t    SD_TASK_STACK    = 8192;
-constexpr uint32_t    STATE_TASK_STACK = 4096;
-// !! ADC_TASK_PRIO MUST STAY BELOW 22. The esp_timer service task is priority
-// ESP_TASK_TIMER_PRIO = configMAX_PRIORITIES-3 = 22 and, per this core's sdkconfig
-// (CONFIG_ESP_TIMER_TASK_AFFINITY_CPU0=y), it is pinned to core 0 — the same core as
-// the ADC task. The ADC task busy-polls DRDY and never blocks, so anything at or above
-// 22 here would starve esp_timer outright and the hardware pyro cutoff in ignition.cpp
-// would never fire. 21 keeps the ADC task above every other core-0 task while still
-// letting the cutoff (22) and the IPC task (24) preempt it.
+constexpr uint32_t    STATE_TASK_STACK = 8192;    // StandCore + frame encode buffers
+constexpr uint32_t    COMMS_TASK_STACK = 6144;
+constexpr uint32_t    INIT_TASK_STACK  = 6144;
+constexpr uint32_t    DIAG_TASK_STACK  = 4096;
 constexpr UBaseType_t ADC_TASK_PRIO    = 21;
-constexpr UBaseType_t STATE_TASK_PRIO  = 5;   // must preempt the SD task — owns fire timing
+constexpr UBaseType_t STATE_TASK_PRIO  = 10;  // must preempt comms, httpd and SD
+constexpr UBaseType_t COMMS_TASK_PRIO  = 8;
+constexpr UBaseType_t HTTPD_TASK_PRIO  = 6;
+constexpr UBaseType_t INIT_TASK_PRIO   = 4;
 constexpr UBaseType_t SD_TASK_PRIO     = 3;
-static_assert(ADC_TASK_PRIO < 22, "ADC task must not starve the esp_timer pyro cutoff");
-constexpr uint32_t    STATE_TICK_MS    = 2;   // state machine / serial commands / LED cadence
+constexpr UBaseType_t DIAG_TASK_PRIO   = 1;
+static_assert(ADC_TASK_PRIO < 22, "ADC task must not starve the IDF's esp_timer task");
+static_assert(STATE_TASK_PRIO > COMMS_TASK_PRIO && COMMS_TASK_PRIO > HTTPD_TASK_PRIO &&
+              HTTPD_TASK_PRIO > SD_TASK_PRIO, "the state task must outrank comms, httpd and SD");
+constexpr uint32_t    STATE_TICK_MS    = 2;   // StandCore tick, sense, LEDs
 
-// -- State byte values ------------------------------------------------------
-constexpr uint8_t STATE_IDLE      = 0x00;  // Waiting for the FIRE command; green solid + blue 1 Hz heartbeat
-constexpr uint8_t STATE_COUNTDOWN = 0x01;  // Countdown (first 25 s); red LED 2 Hz blink
-constexpr uint8_t STATE_WARNING   = 0x02;  // Final 5 s; red LED solid, buzzer continuous
-constexpr uint8_t STATE_FIRING    = 0x03;  // Burst capture; all LEDs off, buzzer off
-constexpr uint8_t STATE_POSTBURN  = 0x04;  // Post-burn monitoring 20 s; blue solid
+// -- Wireless link (wireless spec sections 8-9) -------------------------------
+// softAP hosted by the stand; the WPA2 passphrase and the control key are in secrets.h.
+constexpr char     AP_SSID[]             = "ARROW-Stand";
+constexpr uint8_t  AP_CHANNEL            = 6;
+constexpr uint16_t AP_BEACON_INTERVAL_TU = 100;   // 1 TU = 1.024 ms. Longer = fewer TX bursts
+// Max TX power while radio-quiet, in 0.25 dBm units (esp_wifi_set_max_tx_power). 0 = leave
+// it alone. Lower only after bench check B5 shows the laptop stays associated at range.
+constexpr int8_t   QUIET_TX_POWER_QDBM   = 0;
+constexpr uint16_t WS_PORT               = 80;
+constexpr uint8_t  RX_FRAME_MAX          = 96;    // largest client->stand frame (ARM = 46 B)
+constexpr uint8_t  INBOX_DEPTH           = 24;
+constexpr uint8_t  OUTBOX_DEPTH          = 12;
+constexpr uint32_t REBOOT_DELAY_MS       = 400;   // lets the REBOOT ACK leave first
+
+// -- State byte values: the protocol's (generated header), one list for every layer --
+constexpr uint8_t STATE_IDLE      = arrow::v3::State::IDLE;       // green solid + blue 1 Hz
+constexpr uint8_t STATE_ARMED     = arrow::v3::State::ARMED;      // red 1 Hz blink
+constexpr uint8_t STATE_COUNTDOWN = arrow::v3::State::COUNTDOWN;  // red 2 Hz blink
+constexpr uint8_t STATE_WARNING   = arrow::v3::State::WARNING;    // red solid + buzzer
+constexpr uint8_t STATE_FIRING    = arrow::v3::State::FIRING;     // all off (radio quiet too)
+constexpr uint8_t STATE_POSTBURN  = arrow::v3::State::POSTBURN;   // blue solid
+constexpr uint8_t STATE_WAIT_LINK = arrow::v3::State::WAIT_LINK;  // blue blink every 2 s
+constexpr uint8_t STATE_INIT      = arrow::v3::State::INIT;       // blue 4 Hz blink
+constexpr uint8_t STATE_FAULT     = arrow::v3::State::FAULT;      // red 4 Hz blink
 
 // -- Continuity byte values (PyroSense::continuity(); see CONT_GOOD_RATIO) ----
 constexpr uint8_t CONT_UNKNOWN = 0x00;

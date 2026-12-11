@@ -61,6 +61,38 @@ void LEDs::_updateLeds() {
             _stopBuzzer();
             break;
 
+        case STATE_WAIT_LINK:
+            // Blue blink every 2 s: self-test done, waiting for the app to take control
+            digitalWrite(LED_RED_PIN,   LOW);
+            digitalWrite(LED_GREEN_PIN, LOW);
+            digitalWrite(LED_BLUE_PIN,  _blinkOn(2000, 150) ? HIGH : LOW);
+            _stopBuzzer();
+            break;
+
+        case STATE_INIT:
+            // Blue 4 Hz: start-up checks running (ADC, tare, SD)
+            digitalWrite(LED_RED_PIN,   LOW);
+            digitalWrite(LED_GREEN_PIN, LOW);
+            digitalWrite(LED_BLUE_PIN,  _blinkOn(250, 125) ? HIGH : LOW);
+            _stopBuzzer();
+            break;
+
+        case STATE_ARMED:
+            // Red 1 Hz: armed, waiting for FIRE from the app
+            digitalWrite(LED_RED_PIN,   _blinkOn(1000, 500) ? HIGH : LOW);
+            digitalWrite(LED_GREEN_PIN, LOW);
+            digitalWrite(LED_BLUE_PIN,  LOW);
+            _stopBuzzer();
+            break;
+
+        case STATE_FAULT:
+            // Red 4 Hz: fault. Gates are LOW; the app shows the reason.
+            digitalWrite(LED_RED_PIN,   _blinkOn(250, 125) ? HIGH : LOW);
+            digitalWrite(LED_GREEN_PIN, LOW);
+            digitalWrite(LED_BLUE_PIN,  LOW);
+            _stopBuzzer();
+            break;
+
         default:
             break;
     }

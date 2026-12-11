@@ -10,10 +10,11 @@
 //   every other   -> the frame is decimated into ARROW_nnnn.csv as human-readable
 //   state            rows, so an idle stand doesn't log full rate into the card forever.
 //
-// Files written per session (nnnn = persistent session counter from NVS):
+// Files (ARROW_ number = persistent session counter from NVS; BURST_ number = the next
+// free burst number on the card, so several burns in one session never overwrite):
 //   ARROW_nnnn.csv   t_us,raw_counts,force_n,event   — decimated samples + events
 //   BURST_nnnn.bin   raw BurstFrame records          — full-rate burn capture
-//   BURST_nnnn.json  capture metadata                — rate, gain, tare, scale
+//   BURST_nnnn.json  capture metadata                — rate, gain, tare, scale, CRC-32
 //
 // The .bin has no self-describing header on purpose: keeping it a pure array of
 // fixed-size frames means a capture interrupted by power loss is still decodable
@@ -26,6 +27,14 @@
 #include "config.h"
 #include "burst_format.h"
 #include "calibration.h"
+
+// What endBurst() reports, for the FILE_INFO the stand sends once the burst is closed.
+struct BurstInfo {
+    bool     ok;
+    uint16_t number;
+    uint32_t binSize, binCrc;
+    uint32_t jsonSize, jsonCrc;
+};
 
 class SDLogger {
 public:
@@ -53,8 +62,10 @@ public:
     // where in the burst the gates switched, instead of only "somewhere in frame 0".
     void beginBurst(uint32_t fireStartUs);
 
-    // Close the burst file, write the metadata sidecar, resume CSV routing.
-    void endBurst();
+    // Close the burst file, write the metadata sidecar (with the .bin's CRC-32), resume CSV
+    // routing. captureStartUs is the pre-trigger start; unixAtBoot the app's clock (0 = unknown).
+    BurstInfo endBurst(uint32_t captureStartUs = 0, uint32_t unixAtBoot = 0);
+    uint16_t lastBurst() const { return _burstNumber; }
 
     // Push the pending CSV text to the card.
     void flushCsv();
@@ -89,6 +100,10 @@ private:
     uint32_t _burstFirstUs;
     uint32_t _burstFireUs;
     uint32_t _writeErrors;
+    uint16_t _burstNumber;
+    uint16_t _nextBurst;
+    uint32_t _binCrc;
+    uint32_t _binBytes;
     uint32_t _bytesWritten;
     uint32_t _maxWriteUs;
 
@@ -99,5 +114,6 @@ private:
     size_t   _csvLen;
 
     void _csvAppend(const char* text, size_t len);
-    void _writeSidecar();
+    void _writeSidecar(BurstInfo& info, uint32_t captureStartUs, uint32_t unixAtBoot);
+    uint16_t _scanNextBurst();
 };
