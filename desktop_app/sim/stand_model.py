@@ -52,6 +52,7 @@ class SimConfig:
     cont: list = field(default_factory=lambda: [defs.ContState.GOOD, defs.ContState.OPEN])
     sd_ok: bool = True
     fail_init_step: int | None = None   # an InitStep that fails, to exercise FAULT
+    cutoff_broken: bool = False         # the pulse cutoff timer cannot be armed at T-0
     tare: int = 3603
     scale: float = 2.1275e-5
     noise_n: float = 0.5
@@ -86,6 +87,9 @@ class StandModel:
         self.rx_crc_errs = 0
         self.rx_seq_gaps = 0
         self.unix_s = 0
+        self.fire_count = 0             # times the gates actually went live
+        self.gate_mask = 0
+        self._pulse_until = 0
         self.files[(defs.FileKind.SESSION_CSV, session)] = b"t_us,raw_counts,force_n,event\n"
 
     def _reset_run_state(self) -> None:
@@ -200,10 +204,12 @@ class StandModel:
             self._ack(c, frame.type, frame.seq, *result)
 
     def _ack(self, c: _Client, msg_type: int, seq: int, result: int, detail: int) -> None:
-        # ACKs are sent even inside the quiet window: only an ABORT can arrive then, and an
-        # operator's abort is worth one short transmission.
-        frame = self._send(c, "ACK", {"acked_seq": seq, "acked_type": msg_type,
-                                      "result": result, "detail": detail}, force=True)
+        # Inside the quiet window only the ACK to an ABORT is sent: an operator's abort is
+        # worth one short transmission. Other ACKs are dropped (the client is told to wait).
+        fields = {"acked_seq": seq, "acked_type": msg_type, "result": result, "detail": detail}
+        frame = self._frame(c, "ACK", fields)
+        if not self.quiet or msg_type == defs.MsgType.ABORT:
+            c.send(frame)
         c.acks[seq] = frame
         while len(c.acks) > 16:
             c.acks.popitem(last=False)
@@ -440,6 +446,7 @@ class StandModel:
 
     def _abort(self, reason: int) -> None:
         # forceSafe(): gates low, window revoked, back to IDLE.
+        self._pulse_until = 0
         self.last_abort = reason
         self.session_nonce = self._arm_nonce = None
         if self._burst_open_ms:
@@ -448,8 +455,21 @@ class StandModel:
         self._broadcast_event(E.ABORT, reason)
 
     def _cut_pulse(self) -> None:
-        if not self._pulse_cut_ms and self._now() < self._t0_ms + self.cfg.pulse_ms:
+        if self.pulse_live():
             self._pulse_cut_ms = self._now()
+            self._pulse_until = self._now()
+
+    def pulse_live(self) -> bool:
+        return self._now() < self._pulse_until
+
+    def _raise_fault(self, reason: int) -> None:
+        self._pulse_until = 0
+        if self._burst_open_ms:
+            self._finish_burst()
+        self.session_nonce = self._arm_nonce = None
+        self.fault_reason = reason
+        self._set_state(S.FAULT)
+        self._broadcast_event(E.FAULT, reason)
 
     def _begin_quiet(self) -> None:
         self._broadcast_event(E.QUIET_START, self.cfg.quiet_max_ms)
@@ -511,7 +531,13 @@ class StandModel:
                 if remaining <= cfg.pretrigger_ms and not self._burst_open_ms:
                     self._burst_open_ms = now           # pre-trigger: capture starts at T-2 s
                 if remaining <= 0:
+                    if cfg.cutoff_broken:                # no hardware cutoff: never energise
+                        self._raise_fault(R.CUTOFF_TIMER)
+                        return
                     self._pulse_cut_ms = 0
+                    self.fire_count += 1
+                    self.gate_mask = self.fire_mask
+                    self._pulse_until = now + cfg.pulse_ms
                     self._set_state(S.FIRING)
                     self._broadcast_event(E.IGNITION, self.fire_mask)
                     self._begin_quiet()
