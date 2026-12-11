@@ -23,10 +23,15 @@ struct Calibration {
     float   scale;   // newtons per ADC count
 };
 
-// Read calibration from NVS. Returns {0, DEFAULT_N_PER_COUNT} if nothing is stored,
-// so an uncalibrated stand still logs plausible newtons from the cell's datasheet
-// sensitivity rather than nonsense.
-Calibration loadCalibration();
+// Where the scale came from, so the boot log can say so.
+enum class CalSource : uint8_t { Theoretical, Config, Nvs };
+
+// Load the calibration. Scale precedence: a valid NVS value (runtime calibration), then
+// CALIBRATED_N_PER_COUNT from config.h if > 0, then DEFAULT_N_PER_COUNT, the cell's
+// datasheet sensitivity, so an uncalibrated stand still logs plausible newtons. Reporting
+// the source means a stale NVS value from an older build can't silently hide a new
+// config.h calibration. The offset comes from NVS (0 if none); the boot tare replaces it.
+Calibration loadCalibration(CalSource* source = nullptr);
 
 // Persist calibration to NVS. Boot-time only — see the hazard note above.
 void saveCalibration(const Calibration& cal);

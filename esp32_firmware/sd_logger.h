@@ -5,10 +5,10 @@
 // ADC task and routes them one of two ways:
 //
 //   STATE_FIRING  -> the whole frame is written verbatim to BURST_nnnn.bin. Every
-//                    sample is kept, 154 kB/s, sector-aligned, no formatting cost.
+//                    sample is kept (19 kB/s at 4800 SPS), sector-aligned, no
+//                    formatting cost.
 //   every other   -> the frame is decimated into ARROW_nnnn.csv as human-readable
-//   state            rows. A stand sitting idle at 38400 SPS would otherwise grind
-//                    154 kB/s into the card forever for no reason.
+//   state            rows, so an idle stand doesn't log full rate into the card forever.
 //
 // Files written per session (nnnn = persistent session counter from NVS):
 //   ARROW_nnnn.csv   t_us,raw_counts,force_n,event   — decimated samples + events
@@ -35,14 +35,23 @@ public:
     // the firmware continues without logging rather than refusing to run.
     bool begin(uint32_t sessionId, const Calibration& cal);
 
+    // Replace the calibration used for the CSV force column and the BURST sidecar.
+    // begin() runs before the boot tare, so setup() must call this once the tare is
+    // known — without it every log recorded tare 0 (static fire 2's sidecar did).
+    // No locking: call only from setup() before the tasks exist. A runtime TARE /
+    // SET_CALIB must pause the SD task around it.
+    void setCalibration(const Calibration& cal) { _cal = cal; }
+
     // Route one frame. decimate = keep 1 sample in N for the CSV (ignored in burst mode).
     void consumeFrame(const BurstFrame& f, uint16_t decimate);
 
     // Append an event row and sync the CSV immediately.
     void logEvent(const char* label, uint32_t t_us);
 
-    // Open BURST_nnnn.bin and switch frame routing to full-rate binary.
-    void beginBurst();
+    // Open BURST_nnnn.bin and switch frame routing to full-rate binary. fireStartUs is
+    // micros() at gate-on (g_fireStartUs); the sidecar records it so the decoder knows
+    // where in the burst the gates switched, instead of only "somewhere in frame 0".
+    void beginBurst(uint32_t fireStartUs);
 
     // Close the burst file, write the metadata sidecar, resume CSV routing.
     void endBurst();
@@ -78,6 +87,7 @@ private:
     uint32_t _burstSamples;
     uint32_t _burstFrames;
     uint32_t _burstFirstUs;
+    uint32_t _burstFireUs;
     uint32_t _writeErrors;
     uint32_t _bytesWritten;
     uint32_t _maxWriteUs;
