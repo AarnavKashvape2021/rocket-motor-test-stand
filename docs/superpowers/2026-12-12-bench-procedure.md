@@ -1,5 +1,8 @@
 # ARROW wireless stand: bench test procedure B1 to B13
 
+> A copy of this procedure is at the repo root as `BENCH_PROCEDURE.md`. Change both copies
+> together.
+
 The sign-off for the wireless firmware before any live fire. It runs every check in the
 wireless spec's section 15 (`docs/superpowers/specs/2026-12-11-arrow-wireless-link-design.md`)
 on the real board, with the igniter replaced by a dummy load. Record the results in the
