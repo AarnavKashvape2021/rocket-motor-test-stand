@@ -81,6 +81,33 @@ void StandCore::ack(uint8_t id, uint8_t type, uint16_t seq, uint8_t result, uint
     if (c->ackCount < ACK_CACHE) c->ackCount++;
 }
 
+// A retried CLAIM_REQUEST or ARM_REQUEST whose first answer was OK: the client has the ACK
+// but may have lost the NONCE (the outbox drops a frame when the TX queue is full). Send the
+// SAME nonce again, never a fresh one: a late copy of the first NONCE would otherwise reach
+// the client after the new one was issued, and its CLAIM (which cannot match) would burn the
+// new single-use nonce. Nothing is extended: the arm nonce keeps its original expiry.
+// Found by the Monte Carlo runs (seed 2268: ten NONCEs lost in a row, control never regained).
+void StandCore::resendNonce(uint8_t id, uint8_t type, const uint8_t* cachedAck) {
+    AckMsg a{};
+    if (!decode(cachedAck, 5, a) || a.acked_type != type || a.result != AckResult::OK) return;
+    Client* c = client(id);
+    if (c == nullptr) return;
+    NonceMsg m{};
+    if (type == MsgType::CLAIM_REQUEST && c->haveClaimNonce && controller_ == 0) {
+        m.purpose = NoncePurpose::CLAIM;
+        std::memcpy(m.nonce, c->claimNonce, NONCE_LEN);
+        m.expires_ms = (uint16_t)ARM_NONCE_TTL_MS;
+    } else if (type == MsgType::ARM_REQUEST && armNonceValid_ && !due(armNonceExpiry_) &&
+               state_ == State::IDLE && controller_ == id) {
+        m.purpose = NoncePurpose::ARM;
+        std::memcpy(m.nonce, armNonce_, NONCE_LEN);
+        m.expires_ms = (uint16_t)(armNonceExpiry_ - now_);
+    } else {
+        return;
+    }
+    sendMsg(id, MsgType::NONCE, m);
+}
+
 void StandCore::sendHello(uint8_t id) {
     HelloMsg h{};
     hw_.fillHello(h);
@@ -199,6 +226,7 @@ void StandCore::receive(uint8_t id, const uint8_t* frame, size_t len) {
     }
     for (uint8_t i = 0; i < c->ackCount; i++) {            // a retry of something already done
         if (c->ackSeq[i] == v.seq) {
+            resendNonce(id, v.type, c->ackBody[i]);
             sendTo(id, MsgType::ACK, c->ackBody[i], 5, v.type == MsgType::ABORT);
             return;
         }

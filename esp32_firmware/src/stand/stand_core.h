@@ -140,6 +140,7 @@ private:
     template <typename M> void sendMsg(uint8_t id, uint8_t type, const M& m, bool force = false);
     void event(uint8_t code, int32_t arg);
     void ack(uint8_t id, uint8_t type, uint16_t seq, uint8_t result, uint8_t detail);
+    void resendNonce(uint8_t id, uint8_t type, const uint8_t* cachedAck);
     void sendStatus(uint8_t id);
     void statusAll();
     void sendHello(uint8_t id);

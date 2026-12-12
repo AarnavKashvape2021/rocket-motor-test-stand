@@ -16,6 +16,10 @@
 #     the same seq and bytes, so the stand's de-duplication can recognise it.
 #   - Heartbeats stop during the quiet window and the silence alarm is suspended until
 #     QUIET_MAX_MS plus a grace period after QUIET_START.
+#   - CLAIM_REQUEST / ARM_REQUEST are ACKed separately from their NONCE. If the ACK comes but
+#     the NONCE does not, the request is re-sent byte for byte (so the stand sees a retry and
+#     sends the same nonce again, never a fresh one), up to ACK_RETRIES times. A nonce is used
+#     once however many copies arrive.
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -30,6 +34,7 @@ from ..protocol_v3.frame import FrameError, decode_frame, encode_frame
 STAND_SILENCE_MS = 3500      # STATUS comes every 1 s; three missed in a row = link down
 QUIET_GRACE_MS = 3000        # extra wait past QUIET_MAX_MS before calling the link lost
 RECLAIM_MS = 2000            # at most one automatic re-claim attempt this often
+NONCE_WAIT_MS = defs.ACK_TIMEOUT_MS   # after an OK ACK, how long to wait for its NONCE
 ZERO_NONCE = bytes(defs.NONCE_LEN)
 
 Listener = Callable[[str, dict], None]
@@ -48,6 +53,15 @@ class _Pending:
     frame: bytes
     sent_ms: int
     tries: int
+
+
+@dataclass
+class _NonceWait:
+    name: str                 # CLAIM_REQUEST or ARM_REQUEST
+    seq: int
+    frame: bytes              # re-sent unchanged so the stand answers it as a retry
+    acked_ms: int | None = None   # None until the request's OK ACK arrives
+    tries: int = 0
 
 
 class StandClient:
@@ -73,6 +87,8 @@ class StandClient:
         self.controller = False
         self.session_nonce: bytes | None = None
         self._pending_arm_nonce: bytes | None = None
+        self._nonce_wait: dict[int, _NonceWait] = {}      # NoncePurpose -> outstanding request
+        self._used_nonces: dict[int, bytes] = {}          # NoncePurpose -> last nonce acted on
         self._last_claim_ms = -RECLAIM_MS
         self._arm_window_s = 60
         self._last_rx_ms = 0
@@ -158,6 +174,13 @@ class StandClient:
         self._listener("event", f)
 
     def _on_nonce(self, f: dict) -> None:
+        purpose, nonce = f["purpose"], bytes(f["nonce"])
+        self._nonce_wait.pop(purpose, None)
+        if self._used_nonces.get(purpose) == nonce:
+            return                       # a copy (channel duplicate, or the answer to a retry)
+        self._used_nonces[purpose] = nonce
+        if purpose == defs.NoncePurpose.CLAIM and self.controller:
+            return
         if f["purpose"] == defs.NoncePurpose.CLAIM:
             self._send("CLAIM", {"nonce": f["nonce"]}, mac=True)
         elif f["purpose"] == defs.NoncePurpose.ARM:
@@ -169,6 +192,13 @@ class StandClient:
         # Never trust the numbers to be known: a NAK for a garbage frame carries its raw type.
         name = p.name if p else _enum_name(defs.MsgType, f["acked_type"], "TYPE")
         ok = f["result"] == defs.AckResult.OK
+        for purpose, w in list(self._nonce_wait.items()):
+            if w.seq == f["acked_seq"] and w.name == name:
+                if ok:
+                    if w.acked_ms is None:
+                        w.acked_ms = self._now()
+                else:
+                    del self._nonce_wait[purpose]
         if ok and name == "CLAIM":
             self._set_controller(True)
         if ok and name == "ARM":
@@ -253,24 +283,50 @@ class StandClient:
             if p.name == "ABORT" and self.quiet:
                 continue                         # keep it; the stand ACKs when it can
             del self._pending[seq]
+            for purpose, w in list(self._nonce_wait.items()):
+                if w.seq == seq:
+                    del self._nonce_wait[purpose]
             self._listener("ack", {"command": p.name, "seq": seq, "result": "TIMEOUT", "detail": 0})
+        self._check_nonce_waits(now)
         if (not self.quiet and not self._silent_reported
                 and now - self._last_rx_ms >= STAND_SILENCE_MS):
             self._silent_reported = True
             self._listener("link", {"up": False, "reason": "silent"})
 
+    def _check_nonce_waits(self, now: int) -> None:
+        for purpose, w in list(self._nonce_wait.items()):
+            if w.acked_ms is None or now - w.acked_ms < NONCE_WAIT_MS:
+                continue
+            wanted = (not self.controller) if w.name == "CLAIM_REQUEST" else (
+                self.state == defs.State.IDLE and self.session_nonce is None)
+            if not wanted:
+                del self._nonce_wait[purpose]
+            elif w.tries < defs.ACK_RETRIES and not self.quiet:
+                w.tries += 1
+                w.acked_ms = now                 # wait again for the retry's answer
+                self._send_raw(w.frame)
+            else:
+                del self._nonce_wait[purpose]
+                self._listener("ack", {"command": w.name, "seq": w.seq, "result": "TIMEOUT", "detail": 0,
+                                       "message": "the stand's code never arrived"})
+
+    def _track_nonce(self, name: str, purpose: int, seq: int | None) -> int | None:
+        if seq is not None:
+            self._nonce_wait[purpose] = _NonceWait(name, seq, self._pending[seq].frame)
+        return seq
+
     # -- commands (each returns the seq it used, or None when not connected) ---
 
     def claim(self) -> int | None:
         self._last_claim_ms = self._now()
-        return self._send("CLAIM_REQUEST")
+        return self._track_nonce("CLAIM_REQUEST", defs.NoncePurpose.CLAIM, self._send("CLAIM_REQUEST"))
 
     def release(self) -> int | None:
         return self._send("RELEASE")
 
     def request_arm(self, window_s: int = 60) -> int | None:
         self._arm_window_s = window_s
-        return self._send("ARM_REQUEST")
+        return self._track_nonce("ARM_REQUEST", defs.NoncePurpose.ARM, self._send("ARM_REQUEST"))
 
     def fire(self) -> int | None:
         if self.session_nonce is None:

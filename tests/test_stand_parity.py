@@ -7,7 +7,10 @@ import pytest
 
 from core.link.files import FileFetcher
 from core.protocol_v3 import defs
+from core.protocol_v3.codec import decode_payload
 from core.protocol_v3.crypto import derive_key
+from core.protocol_v3.frame import decode_frame
+from link_harness import KEY
 from stand_impls import Session
 
 S, R, A = defs.State, defs.Reason, defs.AckResult
@@ -260,3 +263,102 @@ def test_burst_numbers_increase(session):
         s.pump()
         s.run_until(lambda: s.stand.state == S.IDLE and not s.stand.quiet and s.stand.burst_number == n)
     assert s.stand.fire_count == 2
+
+
+# -- lost and duplicated nonces (Monte Carlo seed 2268) -----------------------------------
+# A NONCE can be lost while its ACK arrives (the stand's outbox drops frames when its TX queue
+# is full). The client re-sends the request unchanged; the stand answers the retry with the
+# SAME nonce, so a late copy of the first one can never burn a fresh one.
+
+def _nonce_tap(s, drop_first):
+    seen = []
+
+    def mangle(frame):
+        if Session._name(frame) != "NONCE":
+            return frame
+        seen.append(decode_payload(defs.MsgType.NONCE, decode_frame(frame).payload)[1])
+        return None if len(seen) <= drop_first else frame
+    s.mangle_s2c = mangle
+    return seen
+
+
+def test_a_lost_claim_nonce_is_resent_unchanged_and_control_follows(session):
+    s = session(client_key=None)                  # no automatic claim on HELLO
+    s.client.key = KEY
+    seen = _nonce_tap(s, drop_first=1)
+    s.client.claim()
+    s.boot()
+    claims = [n for n in seen if n["purpose"] == defs.NoncePurpose.CLAIM]
+    assert len(claims) == 2 and claims[0]["nonce"] == claims[1]["nonce"]
+    assert s.sent_by_client.count("CLAIM_REQUEST") == 2 and s.sent_by_client.count("CLAIM") == 1
+    assert s.client.controller and [a["result"] for a in s.acks("CLAIM")] == ["OK"]
+
+
+def test_a_lost_arm_nonce_is_resent_unchanged_and_arms(session):
+    s = session()
+    s.boot()
+    seen = _nonce_tap(s, drop_first=1)
+    s.client.request_arm(60)
+    s.advance(1000)
+    arms = [n for n in seen if n["purpose"] == defs.NoncePurpose.ARM]
+    assert len(arms) == 2 and arms[0]["nonce"] == arms[1]["nonce"]
+    assert arms[1]["expires_ms"] <= arms[0]["expires_ms"]       # the retry never extends it
+    assert s.stand.state == S.ARMED and s.client.session_nonce == bytes(arms[0]["nonce"])
+
+
+def test_a_duplicated_nonce_is_used_once(session):
+    s = session(client_key=None)
+    s.client.key = KEY
+    frames = []
+    s.mangle_s2c = lambda f: (frames.append(f) if Session._name(f) == "NONCE" else None) or f
+    s.client.claim()
+    s.pump()
+    s.client.feed(frames[0])                       # the channel delivers it twice
+    s.pump()
+    assert s.sent_by_client.count("CLAIM") == 1 and [a["result"] for a in s.acks("CLAIM")] == ["OK"]
+
+
+def test_arm_reports_a_timeout_when_no_nonce_ever_arrives(session):
+    s = session()
+    s.boot()
+    s.drop_s2c = lambda n: n == "NONCE"
+    s.client.request_arm(60)
+    s.advance(3000)
+    assert s.sent_by_client.count("ARM_REQUEST") == 1 + defs.ACK_RETRIES
+    assert s.acks("ARM_REQUEST")[-1]["result"] == "TIMEOUT" and s.stand.state == S.IDLE
+
+
+def test_a_cached_ack_is_not_sent_in_the_quiet_window(session):
+    s = session()
+    sent = []
+    s.mangle_c2s = lambda f: (sent.append(f) if Session._name(f) == "ARM_REQUEST" else None) or f
+    fire_to_quiet(s)
+    before = len(s.sent_by_stand)
+    s.stand.receive(s.cid, sent[0])                # a late copy of an old request
+    s.pump()
+    assert s.stand.quiet and s.sent_by_stand[before:] == []
+
+
+# -- earlier Monte Carlo findings, each pinned on its own --------------------------------
+
+def test_files_are_readable_in_fault(session):
+    # A capture must not be stranded on a faulted stand: gates are LOW and the files are
+    # exactly what you want after a fault.
+    s = session(fail_init_step=defs.InitStep.ADC_ID)
+    s.run_until(lambda: s.stand.state == S.FAULT)
+    s.client.file_list()
+    s.pump()
+    assert s.acks("FILE_LIST")[-1]["result"] == "OK"
+
+
+def test_the_client_takes_control_back_after_a_blackout_longer_than_the_lease(session):
+    s = session()
+    s.boot()
+    s.drop_c2s = s.drop_s2c = True
+    s.advance(defs.LINK_TIMEOUT_MS + 1000)        # the stand drops its controller
+    s.drop_c2s = s.drop_s2c = False
+    s.advance(4000)
+    assert s.client.controller and s.stand.state == S.IDLE
+    s.client.request_arm(60)
+    s.pump()
+    assert s.stand.state == S.ARMED

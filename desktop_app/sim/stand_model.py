@@ -30,6 +30,7 @@ from . import burst as burstmod
 
 S, R, A, E = defs.State, defs.Reason, defs.AckResult, defs.Event
 OK = (A.OK, R.NONE)
+ACK_CACHE = 8                    # retries recognised per client, as in stand_core.h
 
 
 @dataclass
@@ -66,7 +67,7 @@ class _Client:
     last_hb_ms: int = 0
     echo_ms: int = 0
     last_rx_seq: int | None = None
-    acks: OrderedDict = field(default_factory=OrderedDict)    # seq -> ACK frame bytes
+    acks: OrderedDict = field(default_factory=OrderedDict)    # seq -> ACK fields
 
 
 class StandModel:
@@ -193,7 +194,10 @@ class StandModel:
             c.echo_ms = fields["client_ms"]
             return
         if frame.seq in c.acks:                       # a retry of something already done
-            c.send(c.acks[frame.seq])
+            cached = c.acks[frame.seq]
+            self._resend_nonce(c, frame.type, cached)
+            if not self.quiet or cached["acked_type"] == defs.MsgType.ABORT:
+                c.send(self._frame(c, "ACK", cached))
             return
         if name not in self._NO_LEASE and self.controller != cid:
             self._ack(c, frame.type, frame.seq, A.NOT_CONTROLLER, R.NONE)
@@ -207,12 +211,24 @@ class StandModel:
         # Inside the quiet window only the ACK to an ABORT is sent: an operator's abort is
         # worth one short transmission. Other ACKs are dropped (the client is told to wait).
         fields = {"acked_seq": seq, "acked_type": msg_type, "result": result, "detail": detail}
-        frame = self._frame(c, "ACK", fields)
         if not self.quiet or msg_type == defs.MsgType.ABORT:
-            c.send(frame)
-        c.acks[seq] = frame
-        while len(c.acks) > 16:
+            c.send(self._frame(c, "ACK", fields))
+        c.acks[seq] = fields
+        while len(c.acks) > ACK_CACHE:
             c.acks.popitem(last=False)
+
+    def _resend_nonce(self, c: _Client, msg_type: int, cached: dict) -> None:
+        # A retried CLAIM_REQUEST / ARM_REQUEST gets the SAME nonce again (see resendNonce in
+        # stand_core.cpp for why never a fresh one). Monte Carlo seed 2268.
+        if cached["acked_type"] != msg_type or cached["result"] != A.OK:
+            return
+        if msg_type == defs.MsgType.CLAIM_REQUEST and c.cid in self._claim_nonces and self.controller is None:
+            self._send(c, "NONCE", {"purpose": defs.NoncePurpose.CLAIM, "nonce": self._claim_nonces[c.cid],
+                                    "expires_ms": defs.ARM_NONCE_TTL_MS})
+        elif (msg_type == defs.MsgType.ARM_REQUEST and self._arm_nonce is not None
+              and self._now() < self._arm_nonce_expiry and self.state == S.IDLE and self.controller == c.cid):
+            self._send(c, "NONCE", {"purpose": defs.NoncePurpose.ARM, "nonce": self._arm_nonce,
+                                    "expires_ms": self._arm_nonce_expiry - self._now()})
 
     # -- commands: each returns (result, detail) for the ACK, or None for no ACK ------
 

@@ -130,7 +130,7 @@ quiet requirement better than Classic (D).
 **Phase 1: power-on, no link needed** (gates LOW throughout)
 
 1. `ignition.begin()` first, as today: gates LOW, cutoff timer created.
-2. Serial, BT memory release, frame ring allocation (before WiFi, so the 128 KB block is
+2. Serial, BT memory release, frame ring allocation (before WiFi, so the 64 KB block is
    still contiguous).
 3. LED and buzzer self-test (`LEDs::selfTest()`, unchanged).
 4. Arm-key and pyro sense, calibration and session number from NVS. NVS writes happen
@@ -290,10 +290,12 @@ step. The app starts pulling at once:
   any of them can be downloaded the same way, including the session CSV.
 
 **Rules on the stand**
-- Transfers run only in IDLE and POSTBURN. ARM is refused while one is running (detail
+- Transfers run only in IDLE, POSTBURN and FAULT (gates are LOW in all three, and after a
+  fault the capture is exactly what you want; Monte Carlo found captures stranded when FAULT
+  was excluded). ARM is refused while one is running (detail
   TRANSFER_ACTIVE). An ARM request cancels nothing; the app shows why it was refused.
 - The SD task and the transfer share the card through one mutex. A transfer takes it per
-  chunk; the 128 KB ring absorbs the wait for the idle CSV logging.
+  chunk; the 64 KB ring absorbs the wait for the idle CSV logging.
 - Only the controller may request files (spectators could otherwise block arming).
 - File names on the card are matched against `BURST_\d{4,5}\.(bin|json)` and
   `ARROW_\d{4,5}\.csv` (number at most 65535, since the session counter can pass 9999);
@@ -345,13 +347,29 @@ none can energise a gate)
 |---|---|---|---|
 | 0x4B | RETRY_INIT | — | FAULT from an init step, before the ADC task started |
 | 0x4C | REBOOT | — | IDLE or FAULT |
-| 0x4D | FILE_LIST | — | IDLE or POSTBURN |
-| 0x4E | FILE_READ | `kind u8, number u16, offset u32, len u16` | IDLE or POSTBURN |
+| 0x4D | FILE_LIST | — | IDLE, POSTBURN or FAULT |
+| 0x4E | FILE_READ | `kind u8, number u16, offset u32, len u16` | IDLE, POSTBURN or FAULT |
 | 0x4F | SET_TIME | `unix_s u32, ms u16` | any; recorded in the session CSV and the burst sidecar |
 
 **New events:** `QUIET_START`, `QUIET_END`, `INIT_DONE`, `CONTINUITY_CHANGED`,
 `TRANSFER_DONE`. **New ACK/abort reasons:** `SD_FAIL`, `NO_CONTINUITY`, `CONTINUITY_LOST`,
 `INIT_FAIL`, `CUTOFF_TIMER`, `NOT_READY`; `DOWNLOAD_ACTIVE` is renamed `TRANSFER_ACTIVE`.
+
+**Retries, nonces and the lease.** Rules the Monte Carlo campaign added
+(`docs/superpowers/2026-12-11-monte-carlo-report.md`); none changes a frame layout.
+- Only a well-formed HEARTBEAT, or the CLAIM that grants control, restarts the lease clock.
+  No other frame does, authenticated or not (a CRC-valid garbage frame once kept an armed
+  stand alive past the 1.5 s timeout).
+- A retry (same seq) is answered from the client's ACK cache (8 entries) and never re-run.
+  Inside the quiet window the cached ACK is sent only for an ABORT, like a fresh one.
+- A retried CLAIM_REQUEST or ARM_REQUEST whose first answer was OK also re-sends the
+  outstanding nonce: the same one, never a fresh one (a late copy of the first NONCE would
+  otherwise burn the new single-use nonce), and the arm nonce keeps its original expiry.
+  The app re-sends the request byte for byte when the ACK arrived without its NONCE, up to
+  ACK_RETRIES times, then reports a timeout. It acts on a nonce once, however many copies
+  arrive.
+- The app takes control back by itself (CLAIM_REQUEST at most every 2 s) whenever STATUS
+  shows no controller, for example after a blackout longer than the lease.
 
 ## 12. Firmware changes
 
@@ -360,13 +378,14 @@ none can energise a gate)
 | Task | Core | Prio | Role | WDT |
 |---|---|---|---|---|
 | `adcTask` | 1 | 21 | Busy-poll DRDY, read, frame ring; also the per-second mean/min/max | yes |
-| `initTask` | 1 | 5 | Phase 2 init, then deletes itself before `adcTask` starts | no |
 | IDF WiFi / lwIP | 0 | 23 / 18 | — | — |
-| `stateTask` | 0 | 10 | 2 ms tick: state machine, sense, LEDs, buzzer, `Ignition::update()` | yes |
-| `commsTask` | 0 | 8 | Frame parse, auth, ACK, events, 1 Hz STATUS, quiet gating, file chunks | yes |
-| IDF httpd | 0 | 6 | WebSocket sessions | — |
-| `sdTask` | 0 | 3 | Frame ring to SD, burst CRC, SD mutex | no |
-| `loop()` | 1 | 1 | Serial heartbeat; deleted once `adcTask` owns core 1 | no |
+| `stateTask` | 0 | 10 | 2 ms tick: StandCore (state machine, lease, nonces, auth, ACKs, events, 1 Hz STATUS, quiet gating), sense, LEDs, buzzer, `Ignition::update()` | yes |
+| `commsTask` | 0 | 8 | TX queue to the WebSocket; FILE_LIST and FILE_CHUNK read from the card | no |
+| IDF httpd | 0 | 6 | WebSocket sessions; received frames go to the state task's inbox | — |
+| `initTask` | 0 | 4 | Phase 2 init, then deletes itself and starts `adcTask` | no |
+| `sdTask` | 0 | 3 | Frame ring to SD, burst CRC, SD mutex (not watched: a wedged card costs data, not a reset) | no |
+| `diagTask` | 0 | 1 | Serial diagnostic line every 5 s | no |
+| `loop()` | 1 | 1 | Deletes itself at once; `adcTask` owns core 1 | no |
 
 - The ADC moves to core 1 because the WiFi stack is pinned to core 0 in this core build.
 - `stateTask` stays above comms and SD, so neither network traffic nor a card stall can
@@ -390,9 +409,10 @@ none can energise a gate)
 - Shared state: a FreeRTOS queue carries events from the state, init and SD tasks to the
   comms task. STATUS is assembled from the existing atomics.
 
-**Memory:** the 128 KB ring is allocated before WiFi starts. If free heap after WiFi and
-httpd comes in under 40 KB, the ring drops to 64 KB (3.4 s of SD stall at 4800 SPS, still
-far more than the 250 ms worst case seen) and the boot log says so.
+**Memory:** the ring is 64 KB (16 frames, 3.4 s of SD stall at 4800 SPS against the
+250 ms worst case seen), allocated before WiFi starts. It was 128 KB before WiFi; the WiFi
+stack, httpd and the new task stacks need that DRAM. The build leaves 273 KB of the
+WROOM-32's 320 KB DRAM free after globals.
 
 ## 13. Desktop app changes
 
@@ -549,8 +569,8 @@ Proposed for later, not in this branch's plan:
   distance decides whether it is used.
 - **The DevKit antenna** overhangs the PCB's top edge by about 5 mm, and the stand
   structure is metal. Orientation matters; B5 is run with the stand assembled.
-- **Heap.** WiFi, httpd and the 128 KB ring together are untested on this board. The
-  64 KB fallback is ready.
+- **Heap.** WiFi, httpd and the 64 KB ring together are untested on this board; the boot
+  and diagnostic lines print free heap.
 - **Windows behaviour on a network with no internet.** Windows may flag the stand's AP as
   "No internet" and, with some settings, switch to another network. The app warns if the
   route to 192.168.4.1 disappears; the setup notes say to forget other networks or turn

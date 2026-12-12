@@ -296,3 +296,15 @@ def test_burst_numbers_increase_across_burns():
         h.run_until(lambda: h.model.state == S.IDLE)
         assert h.model.burst_number == expected
     assert zlib.crc32(h.model.files[(defs.FileKind.BURST_BIN, 2)]) != 0
+
+
+def test_a_nak_for_an_unknown_message_type_does_not_crash_the_client():
+    # A garbage frame gets NAKed with its raw type, which no enum knows (Monte Carlo).
+    from core.protocol_v3.codec import encode_payload
+    from core.protocol_v3.frame import encode_frame
+    h = Harness()
+    h.boot()
+    nak = encode_payload("ACK", {"acked_seq": 0xBEEF, "acked_type": 0x99, "result": 0xEE, "detail": 0})
+    h.client.feed(encode_frame(defs.MsgType.ACK, 0, nak))
+    ack = h.kinds("ack")[-1]
+    assert ack["command"] == "TYPE_0x99" and ack["result"] == "RESULT_0xee"
