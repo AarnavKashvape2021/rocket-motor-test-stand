@@ -509,6 +509,9 @@ void setup() {
     static stand::StandCore standCore(cfg, board, g_link, ARROW_CONTROL_KEY);
     core = &standCore;
 
+    // The watchdog before the link: the comms task it starts subscribes itself at once.
+    initWatchdog();
+
     // The link first: a fault raised below is sent through its queues. Clients that connect
     // before the state task starts just wait in the inbox.
     const bool linkUp = g_link.begin(ARROW_WIFI_PASSPHRASE, inbox);
@@ -521,7 +524,6 @@ void setup() {
     core->raiseFault(v3::Reason::SELFTEST_FAIL);
 #endif
 
-    initWatchdog();
     xTaskCreatePinnedToCore(initTask, "init", INIT_TASK_STACK, nullptr, INIT_TASK_PRIO, &h_init, WORKER_TASK_CORE);
     xTaskCreatePinnedToCore(sdTask, "sd", SD_TASK_STACK, nullptr, SD_TASK_PRIO, &h_sd, WORKER_TASK_CORE);
     xTaskCreatePinnedToCore(stateTask, "state", STATE_TASK_STACK, nullptr, STATE_TASK_PRIO, &h_state,

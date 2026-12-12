@@ -9,6 +9,7 @@
 #include "shared_state.h"
 #include "src/protocol/fields.h"
 #include "src/protocol/frame.h"
+#include "watchdog.h"
 
 using namespace arrow;
 using namespace arrow::v3;
@@ -42,6 +43,7 @@ bool LinkServer::begin(const char* passphrase, QueueHandle_t inbox) {
     cfg.stack_size = 6144;
     cfg.max_open_sockets = stand::MAX_CLIENTS + 1;
     cfg.lru_purge_enable = true;
+    cfg.send_wait_timeout = WS_SEND_TIMEOUT_S;          // see config.h: keeps comms inside its WDT
     cfg.close_fn = &LinkServer::_onClose;
     if (httpd_start(&_server, &cfg) != ESP_OK) return false;
 
@@ -180,6 +182,7 @@ void LinkServer::_sendFrame(uint8_t client, uint8_t type, const uint8_t* payload
         f.payload = buf;
         f.len = n;
         httpd_ws_send_frame_async(_server, fd, &f);
+        feedWatchdog();                                // each send can take WS_SEND_TIMEOUT_S
     }
 }
 
@@ -252,11 +255,13 @@ void LinkServer::_serveList(const FileReq& r) {
         if (name[0] == '/') name++;
         if (parseFileName(name, kind, number)) entries[n++] = {kind, number, (uint32_t)f.size()};
         f.close();
+        feedWatchdog();                                // a slow card and a full directory
     }
     if (root) root.close();
     uint32_t crcs[64] = {};
     for (uint16_t i = 0; i < n; i++) {
         if (entries[i].kind == FileKind::BURST_BIN) crcs[i] = sidecarBinCrc(entries[i].number);
+        feedWatchdog();
     }
     xSemaphoreGive(g_sdMutex);
     uint8_t p[32];
@@ -270,7 +275,13 @@ void LinkServer::_commsTask(void* arg) {
     LinkServer* self = static_cast<LinkServer*>(arg);
     static TxItem tx;
     FileReq fr;
+    // Watched like the ADC and state tasks: a hung comms task leaves the app blind (no STATUS,
+    // no ACKs) while the stand still obeys it, so a reset to the safe boot state is better.
+    // Every wait below is bounded: the queue wait (10 ms), the SD mutex (500/1000 ms), each
+    // WebSocket send (WS_SEND_TIMEOUT_S, fed after each), and SD reads (the driver's timeouts).
+    watchdogAddCurrentTask();
     for (;;) {
+        feedWatchdog();
         if (xQueueReceive(self->_txq, &tx, pdMS_TO_TICKS(10)) == pdTRUE) {
             // A frame queued just before the quiet window opened must not leak into it.
             if (!g_quiet.load(std::memory_order_acquire) || tx.force) {

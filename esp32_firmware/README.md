@@ -159,7 +159,7 @@ laptop; the app's Settings has a button for it too.
 `GOOD`, < 0.40 is `OPEN`, and in between is `UNKNOWN`. It needs the key ON (no bus, no
 measurement), and it cannot tell an intact igniter from a dead short.
 
-**Bench checks before a live fire:** the wireless spec, section 15 (B1-B12), with the
+**Bench checks before a live fire:** the wireless spec, section 15 (B1-B13), with the
 igniter replaced by a dummy load.
 
 ---
@@ -254,17 +254,23 @@ the fire pulse or an abort.
 ### Safety changes worth knowing about
 
 - **The fire pulse cutoff is hardware-timed.** The Teensy ended the pulse from a
-  `millis()` check in `loop()`. Here the authoritative cutoff is a one-shot `esp_timer`
-  whose callback preempts everything, because on this chip `loop()`'s core is shared
-  with SD writes that can block for a quarter second — which would have silently
-  extended a live ignition pulse. `ignition.update()` still polls as a backup, but it is
-  never the only cutoff: with no timer, `fire()` refuses and boot halts.
-- **`ADC_TASK_PRIO` must stay below 22.** The `esp_timer` service task is priority 22 and
-  is pinned to core 0 by this core's sdkconfig — the same core as the ADC task, which
-  busy-polls and never blocks. At priority 24 it starved `esp_timer` outright and the
-  pyro cutoff above would never have fired. There is a `static_assert` guarding this.
-- **Idle-task watchdog monitoring is disabled** (`idle_core_mask = 0`), because core 0's
-  idle task is starved by design.
+  `millis()` check in `loop()`. Here the authoritative cutoff is a one-shot GPTimer alarm
+  whose interrupt handler (in IRAM) writes the gates LOW straight to the GPIO register,
+  preempting every task, because the core it shares with WiFi and SD writes can stall a
+  task for a quarter second — which would have silently extended a live ignition pulse.
+  `ignition.update()` still polls as a backup, but it is never the only cutoff: with no
+  timer the stand boots into FAULT (`CUTOFF_TIMER`) and can never fire.
+- **`ADC_TASK_PRIO` stays below 22.** The `esp_timer` service task is priority 22. When
+  the ADC task shared its core and ran at 24 it starved `esp_timer` outright (and the
+  cutoff was an `esp_timer` then). The ADC task now runs alone on core 1, and a
+  `static_assert` keeps the limit in case it ever moves back.
+- **Task watchdog:** `adcTask`, `stateTask` and `commsTask` must feed it every 8 s or the
+  chip resets into its safe boot state. `sdTask` is deliberately not watched (a wedged card
+  costs data, not a reset). The comms task's waits are all bounded for this: WebSocket
+  sends give up after `WS_SEND_TIMEOUT_S` (1 s, against the IDF's 5 s) and it feeds the
+  watchdog after each one.
+- **Idle-task watchdog monitoring is disabled** (`idle_core_mask = 0`), because core 1's
+  idle task is starved by design (the ADC task busy-polls there).
 
 ### Two bugs corrected from the Teensy source
 

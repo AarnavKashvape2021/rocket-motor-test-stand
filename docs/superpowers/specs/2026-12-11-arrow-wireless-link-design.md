@@ -380,7 +380,7 @@ none can energise a gate)
 | `adcTask` | 1 | 21 | Busy-poll DRDY, read, frame ring; also the per-second mean/min/max | yes |
 | IDF WiFi / lwIP | 0 | 23 / 18 | — | — |
 | `stateTask` | 0 | 10 | 2 ms tick: StandCore (state machine, lease, nonces, auth, ACKs, events, 1 Hz STATUS, quiet gating), sense, LEDs, buzzer, `Ignition::update()` | yes |
-| `commsTask` | 0 | 8 | TX queue to the WebSocket; FILE_LIST and FILE_CHUNK read from the card | no |
+| `commsTask` | 0 | 8 | TX queue to the WebSocket; FILE_LIST and FILE_CHUNK read from the card (every wait bounded: sends give up after 1 s, `WS_SEND_TIMEOUT_S`) | yes |
 | IDF httpd | 0 | 6 | WebSocket sessions; received frames go to the state task's inbox | — |
 | `initTask` | 0 | 4 | Phase 2 init, then deletes itself and starts `adcTask` | no |
 | `sdTask` | 0 | 3 | Frame ring to SD, burst CRC, SD mutex (not watched: a wedged card costs data, not a reset) | no |
@@ -556,6 +556,7 @@ Proposed for later, not in this branch's plan:
 | B10 | Init with the main battery off, then on, Retry init | FAULT with ADC reason, then IDLE |
 | B11 | Replayed FIRE frame; FIRE with a wrong key; FIRE from a second client | All refused, no countdown |
 | B12 | Example `secrets.h` | FAULT, ARM refused |
+| B13 | Laptop stops reading mid-transfer and mid-file-list (sleep it, or walk it out of range) with a second client connected | No watchdog reset (boot log); the second client keeps getting STATUS |
 
 ## 16. Risks and open questions
 
@@ -592,4 +593,4 @@ Proposed for later, not in this branch's plan:
 3. Desktop app: link layer, tabs, transfer, per-test folder. Tested against the simulator.
 4. Firmware: core swap, GPTimer, pure state machine, init sequencer, link session, WiFi
    and WebSocket, 1 Hz status, quiet window, file server. Host tests, then the board.
-5. Bench sign-off: B1 to B12, results recorded in the PR.
+5. Bench sign-off: B1 to B13, results recorded in the PR.

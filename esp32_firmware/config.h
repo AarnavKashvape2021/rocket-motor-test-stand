@@ -248,6 +248,11 @@ constexpr float CALIBRATED_N_PER_COUNT = 2.1275e-5f;
 // -- Safety defaults --------------------------------------------------------
 constexpr uint16_t DEFAULT_FIRE_PULSE_MS = 2000;  // MOSFET on-time in ms
 constexpr uint8_t  WATCHDOG_TIMEOUT_S    = 8;     // Task watchdog timeout
+// A WebSocket send to a client that has stopped reading (walked out of range, laptop asleep)
+// gives up after this. The IDF default is 5 s per frame, and a broadcast or a file list sends
+// several in a row, so the comms task could miss its watchdog without being hung. Frames to
+// a stalled client are simply lost; the link layer re-asks for anything that matters.
+constexpr uint16_t WS_SEND_TIMEOUT_S     = 1;
 
 // -- Countdown sequence -----------------------------------------------------
 constexpr uint32_t COUNTDOWN_DURATION_S = 30;  // Total countdown length (seconds)
