@@ -23,6 +23,7 @@ bool LinkServer::begin(const char* passphrase, QueueHandle_t inbox) {
     s_self = this;
     _inbox = inbox;
     for (auto& fd : _fds) fd.store(-1);
+    for (auto& s : _stalledFd) s.store(-1);
     _txq = xQueueCreate(OUTBOX_DEPTH, sizeof(TxItem));
     _fileq = xQueueCreate(8, sizeof(FileReq));
     if (_txq == nullptr || _fileq == nullptr) return false;
@@ -87,8 +88,12 @@ esp_err_t LinkServer::_wsHandler(httpd_req_t* req) {
     if (req->method == HTTP_GET) {                     // the handshake just completed
         for (uint8_t id = 1; id <= stand::MAX_CLIENTS; id++) {
             int expected = -1;
+            if (self->_fds[id].load() != -1) continue;
+            // Reset the slot before the fd makes it visible to the comms task. Only this (httpd)
+            // task writes _fds, here and in _onClose, so the slot cannot be taken in between.
+            self->_seq[id] = 0;
+            self->_stalledFd[id].store(-1);
             if (self->_fds[id].compare_exchange_strong(expected, fd)) {
-                self->_seq[id] = 0;
                 self->_post(InboxItem::CONNECT, id);
                 return ESP_OK;
             }
@@ -173,7 +178,7 @@ void LinkServer::_sendFrame(uint8_t client, uint8_t type, const uint8_t* payload
     static uint8_t buf[MAX_FRAME_LEN];
     for (uint8_t id = 1; id <= stand::MAX_CLIENTS; id++) {
         const int fd = _fds[id].load();
-        if (fd < 0 || (client != 0 && client != id)) continue;
+        if (fd < 0 || _stalledFd[id].load() == fd || (client != 0 && client != id)) continue;
         const size_t n = encodeFrame(type, _seq[id]++, payload, len, buf, sizeof buf);
         if (n == 0) continue;
         httpd_ws_frame_t f = {};
@@ -181,8 +186,18 @@ void LinkServer::_sendFrame(uint8_t client, uint8_t type, const uint8_t* payload
         f.type = HTTPD_WS_TYPE_BINARY;
         f.payload = buf;
         f.len = n;
-        httpd_ws_send_frame_async(_server, fd, &f);
+        const esp_err_t err = httpd_ws_send_frame_async(_server, fd, &f);
         feedWatchdog();                                // each send can take WS_SEND_TIMEOUT_S
+        if (err != ESP_OK) {
+            // The client stopped reading (its window stayed full for WS_SEND_TIMEOUT_S) or its
+            // socket failed. Drop it now: otherwise every later frame to it costs this task
+            // another second and the other clients' STATUS falls behind (bench check B13).
+            // The close reaches StandCore as an ordinary DISCONNECT, so the lease and abort
+            // rules are unchanged, and the app reconnects.
+            _stalledFd[id].store(fd);
+            _stalledClosed.fetch_add(1, std::memory_order_relaxed);
+            httpd_sess_trigger_close(_server, fd);
+        }
     }
 }
 

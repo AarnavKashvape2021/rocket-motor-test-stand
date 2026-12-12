@@ -46,6 +46,8 @@ public:
     // RSSI of the strongest connected station, as a positive number (62 = -62 dBm), 0 if none.
     uint8_t rssiNeg();
     uint32_t droppedTx() const { return _dropped.load(std::memory_order_relaxed); }
+    // Clients disconnected because a send to them failed or timed out (they stopped reading).
+    uint32_t stalledClosed() const { return _stalledClosed.load(std::memory_order_relaxed); }
 
 private:
     struct TxItem {
@@ -71,7 +73,11 @@ private:
     QueueHandle_t _fileq = nullptr;
     std::atomic<int> _fds[arrow::stand::MAX_CLIENTS + 1];
     uint16_t _seq[arrow::stand::MAX_CLIENTS + 1] = {};
+    // The socket whose send failed, per slot (-1 = none): skipped until it is closed. Keyed on
+    // the fd, not the slot, so a new client that reuses the slot is never muted by mistake.
+    std::atomic<int> _stalledFd[arrow::stand::MAX_CLIENTS + 1];
     std::atomic<uint32_t> _dropped{0};
+    std::atomic<uint32_t> _stalledClosed{0};
 
     static esp_err_t _wsHandler(httpd_req_t* req);
     static esp_err_t _rootHandler(httpd_req_t* req);

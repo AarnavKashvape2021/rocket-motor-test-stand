@@ -445,13 +445,15 @@ static void diagTask(void*) {
         const uint32_t miss = g_drdyTimeouts.load(std::memory_order_relaxed);
         const uint32_t sps = (uint32_t)((uint64_t)(samples - prevSamples) * 1000ULL / (now - prevMs));
         Serial.printf("[ARROW] state=%u quiet=%d ctrl=%u sps=%lu drdyMiss+=%lu ring=%lu drop=%lu "
-                      "raw=%ld key=%s bus=%.2fV bat=%.2fV J9=%s J10=%s rssi=-%u heap=%lu txDrop=%lu\n",
+                      "raw=%ld key=%s bus=%.2fV bat=%.2fV J9=%s J10=%s rssi=-%u heap=%lu txDrop=%lu "
+                      "stalled=%lu\n",
                       (unsigned)core->state(), core->quiet() ? 1 : 0, (unsigned)core->controller(),
                       (unsigned long)sps, (unsigned long)(miss - prevMiss), (unsigned long)ring.depth(),
                       (unsigned long)ring.droppedFrames(), (long)g_latestRaw.load(std::memory_order_relaxed),
                       sense.keyOn() ? "ON" : "OFF", sense.busMv() / 1000.0f, sense.batteryMv() / 1000.0f,
                       PyroSense::contName(sense.continuity(0)), PyroSense::contName(sense.continuity(1)),
-                      (unsigned)hw->rssiNeg, (unsigned long)ESP.getFreeHeap(), (unsigned long)g_link.droppedTx());
+                      (unsigned)hw->rssiNeg, (unsigned long)ESP.getFreeHeap(), (unsigned long)g_link.droppedTx(),
+                      (unsigned long)g_link.stalledClosed());
         prevSamples = samples;
         prevMiss = miss;
         prevMs = now;
