@@ -159,8 +159,8 @@ laptop; the app's Settings has a button for it too.
 `GOOD`, < 0.40 is `OPEN`, and in between is `UNKNOWN`. It needs the key ON (no bus, no
 measurement), and it cannot tell an intact igniter from a dead short.
 
-**Bench checks before a live fire:** the wireless spec, section 15 (B1-B13), with the
-igniter replaced by a dummy load.
+**Bench checks before a live fire:** B1 to B13 with the igniter replaced by a dummy load,
+step by step in `docs/superpowers/2026-12-12-bench-procedure.md`.
 
 ---
 
@@ -268,7 +268,9 @@ the fire pulse or an abort.
   chip resets into its safe boot state. `sdTask` is deliberately not watched (a wedged card
   costs data, not a reset). The comms task's waits are all bounded for this: WebSocket
   sends give up after `WS_SEND_TIMEOUT_S` (1 s, against the IDF's 5 s) and it feeds the
-  watchdog after each one.
+  watchdog after each one. A client whose send fails is disconnected on the spot, so one
+  laptop that stops reading cannot slow the link for the others (it reconnects like any
+  dropped client).
 - **Idle-task watchdog monitoring is disabled** (`idle_core_mask = 0`), because core 1's
   idle task is starved by design (the ADC task busy-polls there).
 
@@ -309,61 +311,57 @@ permits up to 8 MHz SCLK.
 
 ## Reading the heartbeat
 
+Every 5 s on the USB serial port (115200 baud):
+
 ```
-[ARROW] state=0 sps=4818 drdyMiss=0 pgaClip=0 refAlm=0 ring=1/32 drop=0
-        sd=3kB/s maxWr=812us adcRst=0 raw=-4213 heap=168432
-        key=ON bus=12.31V bat=12.40V J9=GOOD J10=OPEN
+[ARROW] state=0 quiet=0 ctrl=1 sps=4818 drdyMiss+=0 ring=1 drop=0 raw=-4213 key=ON bus=12.31V bat=12.40V J9=GOOD J10=OPEN rssi=-48 heap=112432 txDrop=0 stalled=0
 ```
 
-- `sps` — **actual** achieved rate, not the configured one. The ADS1262 runs off its
-  internal oscillator, so expect within about 2% of 4800 (static fire 2 ran 0.41% fast
-  at its old 38400 setting). Far off that, the ADC is not running where MODE2 says it is.
-- `ring` — current depth / capacity. Should sit near 0–2. Climbing means the card is
-  falling behind.
-- `drop` — frames lost because the ring filled. Should always be 0. If not, raise
-  `BURST_RING_FRAMES` or lower `SD_SPI_FREQ_HZ` for reliability.
-- `maxWr` — worst single SD write, in µs. This is the stall the ring had to absorb;
-  compare against the ring's ~6.8 s budget at 4800 SPS.
-- `pgaClip` — samples with a PGA alarm. At gain 32 the load cell cannot trip it (its
-  full output is 6.4% of the ADC range), so anything non-zero means an open or shorted
-  load-cell signal wire. Should always be 0.
-- `refAlm` — samples with the reference alarm (VREF below ~0.4 V). The reference is the
-  +5VA rail itself (on AIN0/AIN1), so a working stand always reads 0. Non-zero means
-  the status byte is misaligned (bad framing), +5VA collapsed, or the REF_P/REF_N traces
-  are open. It does **not** detect excitation sag or a broken excitation wire at the cell.
+- `state` — 0 IDLE, 1 ARMED, 2 COUNTDOWN, 3 FIRING, 4 POSTBURN, 5 WAIT_LINK, 6 INIT,
+  7 WARNING, 255 FAULT. `quiet=1` inside the radio-silent window; `ctrl` is the client
+  holding control (0 = nobody).
+- `sps` — **actual** achieved rate over the last 5 s, not the configured one (0 until the
+  start-up checks have run). The ADS1262 runs off its internal oscillator, so expect within
+  about 2% of 4800 (static fire 2 ran 0.41% fast at its old 38400 setting). Far off that,
+  the ADC is not running where MODE2 says it is. `drdyMiss+` is new DRDY timeouts since the
+  last line; it should stay 0.
+- `ring` — frames waiting for the card (of 16). Should sit near 0–2. Climbing means the
+  card is falling behind.
+- `drop` — frames lost because the ring filled, since boot. Should always be 0. The ring
+  absorbs about 3.4 s of card stall at 4800 SPS.
 - `key` / `bus` / `bat` — arm key state, pyro bus and battery voltage (ESP32 ADC,
-  about ±3%). A line `!! pyro bus low` follows when the key is ON and the bus is under
-  10.5 V.
+  about ±3%).
 - `J9` / `J10` — continuity per igniter channel (`UNKNOWN` while the key is OFF).
+- `rssi` — the strongest connected client's signal. `heap` — free heap in bytes.
+- `txDrop` — frames to the app dropped because the outgoing queue was full, since boot.
+- `stalled` — clients disconnected because a send to them failed or timed out (they had
+  stopped reading: asleep, out of range, or frozen), since boot.
 
-At boot the firmware reads back every ADS1262 register it wrote and prints
-`[ADC] register check OK (9 registers)`. On any mismatch it halts with the red LED
-blinking and the gates LOW, because the data would be invalid.
+PGA and reference alarms, ADC resets and the worst SD stall are reported in STATUS (the
+app's Load cell ADC and SD card cards) rather than on this line. A PGA alarm at gain 32
+means an open or shorted load-cell signal wire (the cell's full output is 6.4% of the ADC
+range). A reference alarm means the status byte is misaligned (bad framing), +5VA collapsed,
+or the REF_P/REF_N traces are open; it does **not** detect excitation sag or a broken
+excitation wire at the cell.
 
-## Bring-up on PCB rev A
+During the start-up checks the firmware reads back every ADS1262 register it wrote and
+prints `[ADC] register check OK (9 registers)`. On any mismatch that check fails and the
+stand goes to FAULT (red 4 Hz, gates LOW), because the data would be invalid; the app shows
+the failed step. Only a failure before the network exists (the frame ring or the queues
+cannot be allocated) still halts with the red LED blinking.
 
-The signal chain and timing were bench-qualified (B1–B7) on the jumper harness. The PCB
-moves every pin, the reference, the mux and the trigger, so repeat these on the board
-before a fire. **No igniters fitted until step 4.**
+## Bring-up and bench sign-off on PCB rev A
 
-1. Battery on, key OFF, flash `esp32_firmware`. Boot log: `verifyId... OK`,
-   `register check OK (9 registers)`, `sense: bus=0.00 V battery=~12 V`. Heartbeat
-   `key=OFF`, `J9=UNKNOWN J10=UNKNOWN`. `sps` about 4800, every counter 0.
-2. Key ON, nothing on J9/J10: `key=ON`, `bus` ≈ battery, `J9=OPEN J10=OPEN`. `FIRE` must
-   be refused (`no igniter continuity`).
-3. A dummy load (a 1–2 Ω power resistor or a 12 V bulb) on J9 only: `J9=GOOD`. `FIRE`,
-   then abort with Enter. `FIRE` again, then abort by turning the key OFF. `FIRE` again, and
-   pull the dummy off J9 mid-countdown (`continuity lost`).
-4. A full dummy fire on J9: scope the gate for 2000 ms ± 5 ms; J10 stays LOW. Repeat with
-   both channels. Then repeat and turn the key OFF mid-pulse: the gates drop and the
-   sidecar shows `pulse_cut_t_us`.
-5. One known mass on the load cell: it should read within 0.5% at `CALIBRATED_N_PER_COUNT`.
-   If not, redo the calibration below.
-6. `tools/throughput_test` on the PCB's SD module (it uses the same pins): 0 drops.
+The signal chain and timing were bench-qualified on the jumper harness with the wired
+firmware. The PCB moves every pin, the reference, the mux and the trigger, and the wireless
+firmware changes how the stand is driven, so the whole sign-off is repeated on the board
+before a fire: **`docs/superpowers/2026-12-12-bench-procedure.md`**, checks B1 to B13 plus
+the PCB checks P1 to P5, with a dummy load and no igniter. `tools/bench.py` does the
+measurements the app cannot.
 
 ## Not yet done
 
-- **Not yet run on PCB rev A** (see bring-up above). The state machine, serial parser and
-  sense logic were exercised on the host against the real sources (96 checks).
+- **Not yet run on PCB rev A.** The stand logic (StandCore) is host-tested against the
+  simulator scenario by scenario and by Monte Carlo fault injection; the ESP32 glue (WiFi,
+  tasks, SD, the GPTimer cutoff) only builds. The bench procedure above is the first run.
 - The strain, pressure and NTC inputs are wired but not sampled.
-- No wireless. The desktop app's packet protocol is not implemented on this target.

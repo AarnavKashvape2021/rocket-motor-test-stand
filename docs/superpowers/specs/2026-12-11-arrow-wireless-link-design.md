@@ -380,7 +380,7 @@ none can energise a gate)
 | `adcTask` | 1 | 21 | Busy-poll DRDY, read, frame ring; also the per-second mean/min/max | yes |
 | IDF WiFi / lwIP | 0 | 23 / 18 | — | — |
 | `stateTask` | 0 | 10 | 2 ms tick: StandCore (state machine, lease, nonces, auth, ACKs, events, 1 Hz STATUS, quiet gating), sense, LEDs, buzzer, `Ignition::update()` | yes |
-| `commsTask` | 0 | 8 | TX queue to the WebSocket; FILE_LIST and FILE_CHUNK read from the card (every wait bounded: sends give up after 1 s, `WS_SEND_TIMEOUT_S`) | yes |
+| `commsTask` | 0 | 8 | TX queue to the WebSocket; FILE_LIST and FILE_CHUNK read from the card (every wait bounded: sends give up after 1 s, `WS_SEND_TIMEOUT_S`, and a client whose send fails is disconnected at once) | yes |
 | IDF httpd | 0 | 6 | WebSocket sessions; received frames go to the state task's inbox | — |
 | `initTask` | 0 | 4 | Phase 2 init, then deletes itself and starts `adcTask` | no |
 | `sdTask` | 0 | 3 | Frame ring to SD, burst CRC, SD mutex (not watched: a wedged card costs data, not a reset) | no |
@@ -540,14 +540,16 @@ Proposed for later, not in this branch's plan:
 - JS (`node --test`): regenerated definitions against the same vectors.
 - Firmware build: `arduino-cli compile` with the WiFi build; heap budget printed at boot.
 
-**Bench, igniter replaced by a dummy load** (sign-off before any live fire)
+**Bench, igniter replaced by a dummy load** (sign-off before any live fire). Step by step,
+with the measurements and a results sheet: `docs/superpowers/2026-12-12-bench-procedure.md`;
+`tools/bench.py` does the timings, forged frames and noise figures.
 
 | # | Check | Pass |
 |---|---|---|
 | B1 | Boot: self-test, WAIT_LINK pattern, app connects, every init step passes | IDLE in under 20 s after connect |
 | B2 | Noise floor, 60 s each: WiFi off (wired fork build), AP idle, AP + app at 1 Hz, quiet window | Quiet is no worse than WiFi off; record all four |
 | B3 | ADC with WiFi busy (file transfer running) | 4800 SPS within 2%, 0 drops, 0 DRDY misses over 60 s |
-| B4 | Pulse width on a scope while a transfer runs | 2000 ms within 5 ms |
+| B4 | Pulse width on a scope, also under a ping flood with a second client connected (no transfer can run in FIRING: ARM is refused during one and the radio is silent from T-0) | 2000 ms within 5 ms |
 | B5 | Quiet window: laptop at operating distance | No disconnect; STATUS back within 1 s of QUIET_END |
 | B6 | Capture sent automatically after a dummy fire | Verified CRC, matches the card byte for byte |
 | B7 | Pull the laptop's WiFi mid-transfer, reconnect | Resumes, verifies |
