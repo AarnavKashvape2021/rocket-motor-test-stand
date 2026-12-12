@@ -36,8 +36,26 @@ def spin(app, cond, timeout_s=25.0):
         time.sleep(0.005)
 
 
+class Prompts:
+    # A modal dialog in a headless run waits forever for a click: the tests answer it.
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+        self.reply = QtWidgets.QMessageBox.StandardButton.Yes
+
+    def question(self, parent, title, text, *args, **kwargs):
+        self.asked.append(title)
+        return self.reply
+
+
 @pytest.fixture
-def window(qapp, tmp_path):
+def prompts(monkeypatch):
+    p = Prompts()
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question", p.question)
+    return p
+
+
+@pytest.fixture
+def window(qapp, tmp_path, prompts):
     QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, str(tmp_path / "cfg"))
     server = SimServer(lambda: StandModel(fast_config(countdown_s=4, warn_s=2, capture_s=2, postburn_s=2),
                                           KEY, wall_clock_ms), port=0)
@@ -54,8 +72,7 @@ def window(qapp, tmp_path):
     w.connect_stand()
     spin(qapp, lambda: w.view.state == S.IDLE and w.view.controller and w.view.status is not None)
     yield w, server
-    server.model.state = S.IDLE                    # let closeEvent through without a prompt
-    w.view.quiet = False
+    prompts.reply = QtWidgets.QMessageBox.StandardButton.Yes
     w.close()
     server.close()
     qapp.processEvents()
@@ -104,3 +121,13 @@ def test_escape_aborts_a_countdown(qapp, window):
     QTest.keyClick(w, Qt.Key.Key_Escape)
     spin(qapp, lambda: server.model.state == S.IDLE)
     assert server.model.last_abort == defs.Reason.CLIENT_ABORT
+    spin(qapp, lambda: w.view.state == S.IDLE)    # and the app sees it on the next STATUS
+
+
+def test_closing_while_armed_asks_first(qapp, window, prompts):
+    w, server = window
+    w.page_arm.arm_btn.click()
+    spin(qapp, lambda: w.view.can_fire and w.view.state == S.ARMED)
+    prompts.reply = QtWidgets.QMessageBox.StandardButton.No
+    assert w.close() is False and w.isVisible()
+    assert prompts.asked == ["The stand is live"] and server.model.state == S.ARMED

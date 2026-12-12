@@ -61,9 +61,15 @@ class SimServer(QObject):
             self.model = self._make_model()
 
     def close(self) -> None:
+        # Unhook each socket before closing it: otherwise its disconnected signal can fire
+        # while Qt destroys this object and call back into a deleted SimServer.
         self._timer.stop()
-        for sock in list(self._sockets.values()):
+        for cid, sock in list(self._sockets.items()):
+            sock.disconnected.disconnect()
+            sock.binaryMessageReceived.disconnect()
             sock.close()
+            self.model.disconnect(cid)
+        self._sockets.clear()
         self._server.close()
 
 

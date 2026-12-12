@@ -166,8 +166,11 @@ igniter replaced by a dummy load.
 
 ## What it writes to the card
 
-Files are numbered from a session counter kept in the ESP32's internal flash, so they
-increment across power cycles instead of colliding.
+`ARROW_nnnn.csv` is numbered from a session counter kept in the ESP32's internal flash, so
+it increments across power cycles instead of colliding. `BURST_nnnn` files are numbered one
+past the highest `BURST_nnnn.bin` already on the card (scanned at boot), so a new burn never
+overwrites an old one, even on a card moved between stands. Burst numbers are therefore
+independent of session numbers.
 
 | File | Contents |
 |---|---|
