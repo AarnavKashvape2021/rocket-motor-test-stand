@@ -225,7 +225,7 @@ class ArmFirePage(QWidget):
             j9, j10 = v.continuity()
             firing = [n for n, c in (("J9", j9), ("J10", j10)) if c == 1]
             self.cd_text.setText(f"Firing {' and '.join(firing) or 'nothing'} for "
-                                 f"{h.get('pulse_ms', 2000) / 1000:.1f} s.")
+                                 f"{h.get('pulse_ms', 5000) / 1000:.1f} s.")
             self._stepper(2)
         elif st == S.ARMED:
             self.stack.setCurrentIndex(1)

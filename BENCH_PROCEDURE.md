@@ -16,7 +16,7 @@ against the criteria below. Try any of them first against the simulator
 ## Safety rules for the whole session
 
 - **No igniter and no motor anywhere on the bench.** A dummy load only: a 1 to 2 Ω power
-  resistor rated for a 2 s pulse at the battery voltage, or a 12 V bulb, on J9 (and on J10
+  resistor rated for a 5 s pulse at the battery voltage, or a 12 V bulb, on J9 (and on J10
   where a check says both channels). Meter it across the J9/J10 terminal screws with the
   key OFF before each fire: it must read its own resistance. Continuity `GOOD` covers anything
   under about 27 kΩ, so it cannot catch a bad contact (2026-12-12: a mis-seated lead read
@@ -179,12 +179,12 @@ before the first window so it is warm.
        python tools/bench.py noise <ARROW_mmmm.csv> --from <AP idle start> --to <end>
        python tools/bench.py noise <capture folder>/BURST_nnnn.bin
 
-   The burst is split three ways: before T-0 (radio on, app connected), the 2 s gate pulse,
+   The burst is split three ways: before T-0 (radio on, app connected), the 5 s gate pulse,
    and after the pulse (radio silent).
 
 **Pass:** the burst's "after the pulse, radio silent" std is no more than 10% above the
 WiFi-off std. Record all four regardless, because they decide whether the quiet window is
-worth keeping. Also look at the gate-pulse row: a dummy's 2 s pulse should not move the load
+worth keeping. Also look at the gate-pulse row: a dummy's 5 s pulse should not move the load
 cell, and a big jump there means the pulse current is getting into the 5 V supply or the
 ground.
 **Record:** std in N and in counts for each condition; the gate-pulse std.
@@ -222,7 +222,7 @@ Let the dummy cool between fires.
 After each fire wait for POSTBURN to end (20 s, blue solid) and for the capture to download
 before arming again.
 
-**Pass:** every pulse is 2000 ms ± 5 ms, a single pulse with no glitches; in fires 1 and 2
+**Pass:** every pulse is 5000 ms ± 5 ms, a single pulse with no glitches; in fires 1 and 2
 the J10 gate stays LOW.
 **Record:** each pulse width; the scope screenshots.
 
@@ -308,7 +308,7 @@ never triggered.
 | 3 | HOLD TO FIRE, key OFF about 1 s into the pulse | CH1 falls within 25 ms of CH2 falling; the capture continues and downloads; its `.json` has a non-zero `pulse_cut_t_us` |
 | 4 | ARM, then **ABORT** in the app | IDLE, reason client abort |
 | 5 | HOLD TO FIRE, **Esc** during the countdown | IDLE, reason client abort |
-| 6 | HOLD TO FIRE, **Space** about 1 s into the pulse | the pulse ends early (CH1 well under 2000 ms); the app shows the abort acknowledged even though the radio is silent; capture continues |
+| 6 | HOLD TO FIRE, **Space** about 1 s into the pulse | the pulse ends early (CH1 well under 5000 ms); the app shows the abort acknowledged even though the radio is silent; capture continues |
 | 7 | HOLD TO FIRE, press Enter in the serial monitor during the countdown | IDLE, reason serial input; serial `local abort from the USB serial port` |
 
 In run 3 the key also cuts the pyro supply directly; what this checks is that the firmware

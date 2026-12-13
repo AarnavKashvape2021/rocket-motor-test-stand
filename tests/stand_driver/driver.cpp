@@ -230,6 +230,7 @@ int main(int argc, char** argv) {
         hw.initStepMs = (uint32_t)std::atoi(argv[7]);
         hw.flushMs = (uint32_t)std::atoi(argv[8]);
     }
+    if (argc >= 10) cfg.pulse_ms = (uint16_t)std::atoi(argv[9]);
     out.files = &hw.files;
     out.transferUntil = &hw.transferUntil;
     hw.files.data[{FileKind::SESSION_CSV, 56}] = std::vector<uint8_t>{'t', '_', 'u', 's', ',', 'r', 'a', 'w', '_', 'c', '\n'};

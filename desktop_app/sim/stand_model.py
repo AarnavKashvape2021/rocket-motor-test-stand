@@ -38,7 +38,7 @@ class SimConfig:
     countdown_s: int = 30
     warn_s: int = 5
     arm_window_s: int = 60
-    pulse_ms: int = 2000
+    pulse_ms: int = 5000                # the stand's DEFAULT_FIRE_PULSE_MS; must end inside capture_s
     capture_s: int = 12
     pretrigger_ms: int = defs.PRETRIGGER_MS
     postburn_s: int = 20

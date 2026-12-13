@@ -562,7 +562,7 @@ with the measurements and a results sheet: `docs/superpowers/2026-12-12-bench-pr
 | B1 | Boot: self-test, WAIT_LINK pattern, app connects, every init step passes | IDLE in under 20 s after connect |
 | B2 | Noise floor, 60 s each: WiFi off (wired fork build), AP idle, AP + app at 1 Hz, quiet window | Quiet is no worse than WiFi off; record all four |
 | B3 | ADC with WiFi busy (file transfer running) | 4800 SPS within 2%, 0 drops, 0 DRDY misses over 60 s |
-| B4 | Pulse width on a scope, also under a ping flood with a second client connected (no transfer can run in FIRING: ARM is refused during one and the radio is silent from T-0) | 2000 ms within 5 ms |
+| B4 | Pulse width on a scope, also under a ping flood with a second client connected (no transfer can run in FIRING: ARM is refused during one and the radio is silent from T-0) | 5000 ms within 5 ms |
 | B5 | Quiet window: laptop at operating distance | No disconnect; STATUS back within 1 s of QUIET_END |
 | B6 | Capture sent automatically after a dummy fire | Verified CRC, matches the card byte for byte |
 | B7 | Pull the laptop's WiFi mid-transfer, reconnect | Resumes, verifies |

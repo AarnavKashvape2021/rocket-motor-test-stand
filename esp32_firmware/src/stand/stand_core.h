@@ -26,7 +26,7 @@ struct Config {
     uint16_t countdown_s = 30;
     uint16_t warn_s = 5;
     uint16_t arm_window_s = 60;
-    uint16_t pulse_ms = 2000;
+    uint16_t pulse_ms = 5000;           // DEFAULT_FIRE_PULSE_MS; must end inside capture_s
     uint16_t capture_s = 12;
     uint16_t pretrigger_ms = (uint16_t)v3::PRETRIGGER_MS;
     uint16_t postburn_s = 20;

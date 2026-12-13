@@ -246,7 +246,14 @@ constexpr float DEFAULT_N_PER_COUNT =
 constexpr float CALIBRATED_N_PER_COUNT = 2.1275e-5f;
 
 // -- Safety defaults --------------------------------------------------------
-constexpr uint16_t DEFAULT_FIRE_PULSE_MS = 2000;  // MOSFET on-time in ms
+// MOSFET on-time. 5 s from 2026-12-12 (user request; was 2 s): static fire 2's motor lit
+// 4.3 s after gate-on, 2.3 s after the old pulse had ended, so 5 s keeps the igniter powered
+// through that delay. A real igniter burns open in milliseconds and stops drawing current;
+// the full 5 s only flows through a load that survives (a dummy, nichrome). At ~8 A
+// (1.5 ohm) that heats rev A's 0.9 mm pyro tracks and single 0.3 mm vias noticeably: check
+// the board around Q20/Q21 and NT5 after long-pulse bench fires. The GPTimer cutoff, every
+// abort path and the key-OFF cut are unchanged.
+constexpr uint16_t DEFAULT_FIRE_PULSE_MS = 5000;  // MOSFET on-time in ms
 constexpr uint8_t  WATCHDOG_TIMEOUT_S    = 8;     // Task watchdog timeout
 // A WebSocket send to a client that has stopped reading (walked out of range, laptop asleep)
 // gives up after this. The IDF default is 5 s per frame, and a broadcast or a file list sends
@@ -265,6 +272,10 @@ constexpr uint32_t WARNING_DURATION_S   = 5;   // Final warning phase (solid red
 // and ended at 5.32 s, so the old 7 s window kept only 1.7 s of margin. 12 s covers a
 // delay over twice that long; at 4800 SPS the burst file is only ~0.23 MB.
 constexpr uint32_t FIRE_CAPTURE_DURATION_S = 12;  // seconds of full-rate burst data
+// SAFETY: the pulse must end inside FIRING. StandCore cuts a live pulse on key OFF only in
+// FIRING, so a pulse outlasting the capture window would run on into POSTBURN without that.
+static_assert(DEFAULT_FIRE_PULSE_MS + 1000 <= FIRE_CAPTURE_DURATION_S * 1000,
+              "the fire pulse must end at least 1 s before FIRING does");
 constexpr uint32_t POSTBURN_DURATION_S     = 20;  // seconds of post-burn monitoring
 
 // -- CSV decimation ---------------------------------------------------------

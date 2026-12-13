@@ -15,7 +15,9 @@ KEY = derive_key("correct horse battery staple")
 
 
 def fast_config(**over) -> SimConfig:
-    base = dict(countdown_s=6, warn_s=2, capture_s=3, pretrigger_ms=1000, postburn_s=2,
+    # pulse_ms stays 2000 here (the stand's is 5000): the pulse must end inside these short
+    # capture windows, and the C++ test stand gets the same value (stand_impls.CppStand).
+    base = dict(countdown_s=6, warn_s=2, capture_s=3, pretrigger_ms=1000, postburn_s=2, pulse_ms=2000,
                 flush_ms=100, init_step_ms=50, quiet_max_ms=10_000, ignition_delay_s=0.5)
     base.update(over)
     return SimConfig(**base)

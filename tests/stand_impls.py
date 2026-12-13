@@ -95,9 +95,10 @@ class CppStand:
     name = "cpp"
 
     def __init__(self, clock, countdown_s=6, warn_s=2, capture_s=3, pretrigger_ms=1000, postburn_s=2,
-                 quiet_max_ms=10_000, init_step_ms=50, flush_ms=100, **cfg) -> None:
+                 quiet_max_ms=10_000, init_step_ms=50, flush_ms=100, pulse_ms=2000, **cfg) -> None:
         self._clock = clock
-        args = [countdown_s, warn_s, capture_s, pretrigger_ms, postburn_s, quiet_max_ms, init_step_ms, flush_ms]
+        args = [countdown_s, warn_s, capture_s, pretrigger_ms, postburn_s, quiet_max_ms, init_step_ms, flush_ms,
+                pulse_ms]
         self.p = subprocess.Popen([str(build_driver()), *map(str, args)], stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, text=True, bufsize=1)
         self._sends: dict[int, object] = {}

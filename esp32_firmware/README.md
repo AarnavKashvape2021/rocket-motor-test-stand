@@ -140,7 +140,7 @@ control passphrase; the fingerprints must match.
    and buzzer for the last 5 s. ARM needs: you in control, checks passed, SD card ready,
    arm key ON, pyro bus at least 9.0 V, continuity on at least one igniter, no download
    running. The channels with continuity at FIRE are the ones fired.
-5. At **T-0** the gates fire for 2.0 s (cut by a GPTimer interrupt) and the stand goes
+5. At **T-0** the gates fire for 5.0 s (cut by a GPTimer interrupt) and the stand goes
    **radio-silent** until the burst file is closed (capture 2 s before T-0 to 12 s after,
    20 s cap). ABORT still works in that window.
 6. The stand announces `BURST_nnnn.bin` + `.json`; the app downloads them, checks the
