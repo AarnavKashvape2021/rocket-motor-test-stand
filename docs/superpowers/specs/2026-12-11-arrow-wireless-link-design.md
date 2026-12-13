@@ -239,6 +239,13 @@ SD problem.
 carry the countdown length and `QUIET_MAX_MS`. At T-0 the stand sends one last
 `EVENT QUIET_START` and then goes silent.
 
+As built, 2026-12-12: the T-0 frames (STATUS FIRING, EVENT IGNITION, EVENT QUIET_START) are
+sent *forced*. The comms task sends only after the state task's whole tick, by which time
+the window is open, and it drops anything unforced. On the first bench fires those frames
+were dropped. The app never heard the window open, called the link lost after 3.5 s,
+reconnected every ~4 s and lost control until the window closed. The C++ test driver now
+queues frames and applies the same rule after each step, and a parity test covers it.
+
 **During the window**
 - The stand sends no STATUS, no EVENTs, no WebSocket pings. The captive DNS responder is
   paused. Optionally the WiFi TX power drops to `QUIET_TX_POWER` (runtime change, clients

@@ -53,14 +53,31 @@ struct FakeOut : stand::Outbox {
         printHex(buf, len);
         std::putchar('\n');
     }
-    void send(uint8_t client, uint8_t type, const uint8_t* p, size_t n, bool) override {
-        for (uint8_t c = 1; c <= stand::MAX_CLIENTS; c++) {
-            if (connected[c] && (client == 0 || client == c)) frameTo(c, type, p, n);
-        }
+    // Like the firmware's outbox: StandCore queues, and the comms task sends later. The comms
+    // task runs only after the state task's whole iteration (lower priority, same core), so it
+    // sees the quiet flag as the iteration left it and drops every unforced frame while quiet
+    // is on. deliver() runs after each command and does the same. Printing at send() time
+    // hid the bug where the frames announcing the quiet window were dropped (bench, 2026-12-12).
+    struct Queued { uint8_t client, type; bool force, file; std::vector<uint8_t> payload; };
+    std::vector<Queued> queue;
+
+    void send(uint8_t client, uint8_t type, const uint8_t* p, size_t n, bool force) override {
+        queue.push_back({client, type, force, false, std::vector<uint8_t>(p, p + n)});
     }
     template <typename M> void msg(uint8_t c, uint8_t type, const M& m) {
         uint8_t buf[MAX_PAYLOAD];
-        frameTo(c, type, buf, encode(m, buf, sizeof buf));
+        const size_t n = encode(m, buf, sizeof buf);
+        // File frames: the firmware's file queue waits out the quiet window, never drops.
+        queue.push_back({c, type, false, true, std::vector<uint8_t>(buf, buf + n)});
+    }
+    void deliver(bool quiet) {
+        for (auto& q : queue) {
+            if (quiet && !q.force && !q.file) continue;
+            for (uint8_t c = 1; c <= stand::MAX_CLIENTS; c++) {
+                if (connected[c] && (q.client == 0 || q.client == c)) frameTo(c, q.type, q.payload.data(), q.payload.size());
+            }
+        }
+        queue.clear();
     }
     void fileList(uint8_t client) override {
         uint16_t i = 0, total = (uint16_t)files->data.size();
@@ -263,6 +280,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(cmd, "sd")) hw.sd = a != 0;
         else if (!std::strcmp(cmd, "fail")) hw.failStep = (uint8_t)a;
         else if (!std::strcmp(cmd, "cutoff")) hw.cutoffBroken = a != 0;
+        out.deliver(core.quiet());
         std::printf("st %u %u %u %u %u %u %u %u %u %lu %u %u %u %lu\n", core.state(), core.quiet() ? 1 : 0,
                     core.controller(), core.lastAbort(), core.faultReason(), core.initPassMask(),
                     core.initFailMask(), core.captureOpen() ? 1 : 0, core.burstNumber(),

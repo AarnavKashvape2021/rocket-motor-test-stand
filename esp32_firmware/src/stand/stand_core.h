@@ -138,11 +138,11 @@ private:
     Client* client(uint8_t id);
     void sendTo(uint8_t id, uint8_t type, const uint8_t* p, size_t n, bool force = false);
     template <typename M> void sendMsg(uint8_t id, uint8_t type, const M& m, bool force = false);
-    void event(uint8_t code, int32_t arg);
+    void event(uint8_t code, int32_t arg, bool force = false);
     void ack(uint8_t id, uint8_t type, uint16_t seq, uint8_t result, uint8_t detail);
     void resendNonce(uint8_t id, uint8_t type, const uint8_t* cachedAck);
-    void sendStatus(uint8_t id);
-    void statusAll();
+    void sendStatus(uint8_t id, bool force = false);
+    void statusAll(bool force = false);
     void sendHello(uint8_t id);
 
     Result dispatch(uint8_t id, uint8_t type, uint16_t seq, const uint8_t* p, size_t n);
@@ -155,7 +155,7 @@ private:
 
     uint8_t armBlock();
     uint8_t fireBlock();
-    void setState(uint8_t s);
+    void setState(uint8_t s, bool force = false);
     void startInit();
     void abortTo(uint8_t reason);
     void leaseLost();

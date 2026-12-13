@@ -81,6 +81,21 @@ def test_full_burn_fires_once_goes_quiet_and_delivers_verified_files(session):
     assert s.stand.fire_count == 1
 
 
+def test_the_client_hears_the_quiet_window_open_and_keeps_the_link(session):
+    # Bench, 2026-12-12: the frames sent at T-0 (STATUS FIRING, IGNITION, QUIET_START) were
+    # queued before the quiet window opened but sent after, so the firmware's comms task
+    # dropped them. The app never knew it was quiet, called the link lost 3.5 s later,
+    # reconnected every ~4 s and lost control until the window closed.
+    s = session()
+    fire_to_quiet(s)
+    assert s.client.quiet and s.client.state == S.FIRING
+    codes = [d["code"] for d in s.kinds("event")]
+    assert defs.Event.IGNITION in codes and defs.Event.QUIET_START in codes
+    s.run_until(lambda: not s.stand.quiet)
+    assert not [d for d in s.kinds("link") if not d["up"]]
+    assert s.stand.controller == s.cid
+
+
 def test_fire_is_never_retried_and_a_lost_fire_never_fires(session):
     s = session()
     s.boot()

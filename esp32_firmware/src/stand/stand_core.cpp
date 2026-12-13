@@ -55,12 +55,12 @@ void StandCore::sendMsg(uint8_t id, uint8_t type, const M& m, bool force) {
     if (n > 0) sendTo(id, type, buf, n, force);
 }
 
-void StandCore::event(uint8_t code, int32_t arg) {
+void StandCore::event(uint8_t code, int32_t arg, bool force) {
     EventMsg e{};
     e.t_us = hw_.nowUs();
     e.code = code;
     e.arg = arg;
-    sendMsg(0, MsgType::EVENT, e);
+    sendMsg(0, MsgType::EVENT, e, force);
 }
 
 void StandCore::ack(uint8_t id, uint8_t type, uint16_t seq, uint8_t result, uint8_t detail) {
@@ -140,7 +140,7 @@ uint32_t StandCore::remainingMs() {
     }
 }
 
-void StandCore::sendStatus(uint8_t id) {
+void StandCore::sendStatus(uint8_t id, bool force) {
     Client* c = client(id);
     if (c == nullptr) return;
     StatusMsg s{};
@@ -165,12 +165,12 @@ void StandCore::sendStatus(uint8_t id) {
     s.rx_crc_errs = (uint16_t)rxCrcErrs_;
     s.rx_seq_gaps = (uint16_t)rxSeqGaps_;
     s.echo_client_ms = c->echoMs;
-    sendMsg(id, MsgType::STATUS, s);
+    sendMsg(id, MsgType::STATUS, s, force);
 }
 
-void StandCore::statusAll() {
+void StandCore::statusAll(bool force) {
     for (uint8_t i = 1; i <= MAX_CLIENTS; i++) {
-        if (clients_[i].connected) sendStatus(i);
+        if (clients_[i].connected) sendStatus(i, force);
     }
 }
 
@@ -425,10 +425,10 @@ uint8_t StandCore::fireBlock() {
 
 // -- state machine ---------------------------------------------------------------------
 
-void StandCore::setState(uint8_t s) {
+void StandCore::setState(uint8_t s, bool force) {
     if (s == state_) return;
     state_ = s;
-    statusAll();                                     // everyone hears about it at once
+    statusAll(force);                                // everyone hears about it at once
 }
 
 void StandCore::startInit() {
@@ -488,7 +488,7 @@ void StandCore::abortTo(uint8_t reason) {
 }
 
 void StandCore::beginQuiet() {
-    event(Event::QUIET_START, cfg_.quiet_max_ms);   // the last thing sent before silence
+    event(Event::QUIET_START, cfg_.quiet_max_ms, /*force=*/true);   // the last thing sent before silence
     quiet_ = true;
     quietStartMs_ = now_;
 }
@@ -570,8 +570,12 @@ void StandCore::tick() {
                     raiseFault(Reason::CUTOFF_TIMER);
                     break;
                 }
-                setState(State::FIRING);
-                event(Event::IGNITION, fireMask_);
+                // The last words before silence, all forced. The firmware's comms task sends
+                // after this whole tick, when the quiet window is already open, and drops
+                // anything unforced: on the bench the app never heard FIRING or QUIET_START,
+                // called the link lost after 3.5 s and lost control (2026-12-12).
+                setState(State::FIRING, /*force=*/true);
+                event(Event::IGNITION, fireMask_, /*force=*/true);
                 beginQuiet();
             }
             break;
