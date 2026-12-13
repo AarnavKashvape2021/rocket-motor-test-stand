@@ -39,7 +39,7 @@ against the criteria below. Try any of them first against the simulator
 | Two dummy loads | B4 both channels; one is enough elsewhere |
 | Laptop with this repo, the desktop app and Python (`pip install -r desktop_app/requirements.txt`) | everything |
 | USB cable and a serial monitor at 115200 baud (`arduino-cli monitor -p COMx -c baudrate=115200`) | boot logs, B1, B9, B12, B13 |
-| Two-channel oscilloscope | B1, B4, B8, B9, B11 |
+| Two-channel oscilloscope, **or** the gate timer: a spare Pico / Pico 2W (see below) | B1, B4, B8, B9, B11 |
 | A known mass (500 g or more) | pre-check P4 |
 | A build of the wired fork, `feat/protocol-v3` | B2 condition 1 |
 | Optional: a second computer, and a phone to film the LEDs | B13 physical variant, B8 by eye |
@@ -48,6 +48,21 @@ against the criteria below. Try any of them first against the simulator
 pyro bus after the key (the J9 dummy's positive side), or on the J10 gate (GPIO26, PY2_FIRE)
 for the two-channel fire. Ground at the board. 500 ms/div, single trigger on CH1 rising
 through 1.5 V unless a step says otherwise.
+
+**No scope? Use the gate timer.** Flash `esp32_firmware/tools/gate_timer` to a spare 3.3 V
+board: a Raspberry Pi Pico or Pico 2W (Earle Philhower core), never the stand's own ESP32.
+With the battery off, wire stand D25 → 1 kΩ → GP2 (CH1, the J9 gate), stand D26 → 1 kΩ →
+GP3 (CH2, the J10 gate), and stand GND → Pico GND. Open the timer's serial monitor at 115200
+on its own COM port. The stand's port aborts on any byte; the timer ignores input. It times
+every edge to about 1 µs and prints `CH1 HIGH at …`, then `CH1 pulse 5000.214 ms`, and every
+10 s `armed …: CH1 pulses N, CH2 pulses N, glitches N`. Anything HIGH for under 100 ms is
+printed as a GLITCH. How to read it:
+- Where a step says the scope must not trigger, the pass is: no `HIGH` line, and the pulse
+  and glitch counts unchanged.
+- Where a step reads a pulse width, use the `pulse` line.
+- The pyro-bus trace on CH2 (B4, B9) is not part of any pass criterion. Skip it, or watch a
+  meter on MIN.
+- A cheap USB logic analyser with PulseView, wired the same way, also works.
 
 ## Once, before the first check
 
@@ -202,7 +217,7 @@ under 64 KB).
 4896), 0 new DRDY misses, 0 ring drops, and at least 50 KB/s actually moved.
 **Record:** throughput, ADC rate range, lowest free heap.
 
-## B4. Pulse width on the scope
+## B4. Pulse width (scope or gate timer)
 
 The spec asks for this "while a transfer runs", but no transfer can run then: ARM is refused
 while one is active, and the radio is silent from T-0. The worst network load the stand can
@@ -210,21 +225,23 @@ meet during the pulse is traffic it cannot stop, so fire 2 adds a ping flood and
 client.
 
 **Needs:** scope CH1 on the J9 gate, CH2 on the pyro bus; 500 ms/div; single trigger on CH1.
+Or the gate timer, with CH1 on the J9 gate and CH2 on the J10 gate throughout.
 Let the dummy cool between fires.
 
 1. **Fire 1, baseline.** App: **ARM**, **HOLD TO FIRE**, wait out the 30 s countdown.
-   Measure the CH1 high time.
+   Measure the CH1 high time (gate timer: the `CH1 pulse` line).
 2. **Fire 2, loaded.** In two terminals run `ping -t -l 1400 192.168.4.1` and
    `python tools/bench.py watch`, and keep them running through the fire. Measure again.
 3. **Fire 3, both channels.** Key OFF, a dummy on J10 as well, key ON (`J10=GOOD`). Move CH2
-   to the J10 gate. Fire. Both gates go high together and both measure the same.
+   to the J10 gate. Fire. Both gates go high together and both measure the same (gate timer: `CH2 rose … ms
+   after CH1`, then a `pulse` line for each channel).
 
 After each fire wait for POSTBURN to end (20 s, blue solid) and for the capture to download
 before arming again.
 
 **Pass:** every pulse is 5000 ms ± 5 ms, a single pulse with no glitches; in fires 1 and 2
 the J10 gate stays LOW.
-**Record:** each pulse width; the scope screenshots.
+**Record:** each pulse width; the scope screenshots or the gate timer's lines.
 
 ## B5. The quiet window at operating distance
 
