@@ -17,7 +17,10 @@ against the criteria below. Try any of them first against the simulator
 
 - **No igniter and no motor anywhere on the bench.** A dummy load only: a 1 to 2 Ω power
   resistor rated for a 2 s pulse at the battery voltage, or a 12 V bulb, on J9 (and on J10
-  where a check says both channels).
+  where a check says both channels). Meter it across the J9/J10 terminal screws with the
+  key OFF before each fire: it must read its own resistance. Continuity `GOOD` covers anything
+  under about 27 kΩ, so it cannot catch a bad contact (2026-12-12: a mis-seated lead read
+  about 1 kΩ, still showed `GOOD`, and heated only at the bad contact).
 - **Arm key OFF** whenever you touch J9, J10 or a dummy load. The key is in series with the
   pyro supply, so OFF removes the power as well as aborting.
 - Know the four aborts before you start: **ABORT** in the app (also **Esc** or **Space**),

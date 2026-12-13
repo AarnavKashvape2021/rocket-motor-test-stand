@@ -15,7 +15,7 @@
 - **FIRE is gated.** The serial `FIRE` command is accepted only in IDLE, with the key ON, the bus at 9.0 V or more, and continuity on at least one igniter. Only the channels with continuity at that moment are fired. Input typed during boot is discarded.
 - **Abort.** During COUNTDOWN and WARNING, any serial input (a bare Enter is enough), the key going OFF, or a latched igniter losing continuity aborts to IDLE with the gates forced LOW. During FIRING, any input or key OFF cuts the pulse at once. The capture continues.
 - **USB loss does not abort.** Unplugging the cable is not detected. The key is the abort that always works.
-- **Continuity sensing** (GPIO36/39) only works with the key ON, and it cannot tell an intact igniter from a dead short. A short from an igniter lead to ground, or a MOSFET that has failed short, bypasses the gate, so it fires the igniter **the moment the key goes in**. No firmware can prevent that. The [test plug check](#test-plug-pre-arm-short-check) finds it before the key goes in.
+- **Continuity sensing** (GPIO36/39) only works with the key ON, and it cannot tell an intact igniter from a dead short. A short from an igniter lead to ground, or a MOSFET that has failed short, bypasses the gate, so it fires the igniter **the moment the key goes in**. No firmware can prevent that. The [test plug check](#test-plug-pre-arm-short-check) finds it before the key goes in. Nor can it tell a good connection from a bad one: `GOOD` means anything under about 27 kΩ across the igniter (the 100k/10k sense divider), so a loose or oxidised lead that only passes milliamps still reads `GOOD`. On the 2026-12-12 bench run, a mis-seated lead measured about 1 kΩ and still showed `GOOD`. It heated only at the bad contact and could not have lit an igniter. **Meter every igniter at its terminal screws before arming** (checklist below).
 
 ## Hardware requirements
 
@@ -62,7 +62,7 @@ With no igniters fitted the bus reads about 98% of battery, with one about 96%, 
    - ring allocated
 2. Confirm the stand is IDLE (green solid, blue heartbeat) and the heartbeat shows `key=OFF`.
 3. Clear the area. Only the operator remains, at a safe distance with a clear line of sight.
-4. Connect the igniter(s) with the key OFF.
+4. Connect the igniter(s) with the key OFF. **Meter each one across its J9/J10 terminal screws** (not across the igniter's own leads, so the screw contacts are included). It must read the igniter's rated resistance, typically 1–2 Ω. Anything far above that is a bad contact: reseat it and measure again. Continuity `GOOD` cannot catch this.
 5. **Test plug check** (see [Test plug](#test-plug-pre-arm-short-check)): insert the test plug, wait about 1 s, and type `STATUS`.
    - Pass: `key=ON`, bus at least 90% of battery, `GOOD` on every igniter you mean to fire.
    - Bus near 0 V: **stop. Do not insert the key.** There is a short.
