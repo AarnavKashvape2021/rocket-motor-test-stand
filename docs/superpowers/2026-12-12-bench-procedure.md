@@ -79,9 +79,9 @@ through 1.5 V unless a step says otherwise.
 
 **Serial.** At boot: `===== ESP32 firmware start (wireless) =====`, the self-test,
 `WiFi "ARROW-Stand" up at 192.168.4.1, waiting for the app`, and
-`tasks up; ring 16 frames; free heap N B`. That banner appearing again later means the
+`tasks up; ring 8 frames; free heap N B, largest block N B`. That banner appearing again later means the
 stand reset. Every 5 s there is a diagnostic line:
-`state=… quiet=… ctrl=… sps=… drdyMiss+=… ring=… drop=… raw=… key=… bus=… bat=… J9=… J10=… rssi=… heap=… txDrop=… stalled=…`
+`state=… quiet=… ctrl=… sps=… drdyMiss+=… ring=… drop=… raw=… key=… bus=… bat=… J9=… J10=… rssi=… heap=… big=… min=… txDrop=… stalled=…`
 (`esp32_firmware/README.md`, "Reading the heartbeat", explains each field).
 State numbers: 0 IDLE, 1 ARMED, 2 COUNTDOWN, 3 FIRING, 4 POSTBURN, 5 WAIT_LINK, 6 INIT,
 7 WARNING, 255 FAULT.
@@ -125,7 +125,9 @@ under 20 s; the scope never triggered.
 
 ## P1 to P5. PCB checks (on the IDLE stand from B1)
 
-- **P1** Key OFF. The diagnostic line shows `key=OFF bus=0.00V`, `bat` about 12 V,
+- **P1** Key OFF. The diagnostic line shows `key=OFF`, `bus` about 1.6 V at most (the ESP32's
+  ADC cannot read below about 0.14 V at the pin, which the 11:1 divider shows as ~1.56 V: that
+  is 0 V), `bat` about 12 V,
   `J9=UNKNOWN J10=UNKNOWN`, `sps` about 4800 and `drdyMiss+=0`.
 - **P2** Key OFF, remove the dummy, then key ON. `key=ON`, `bus` within about 3% of `bat`,
   `J9=OPEN J10=OPEN`. In the app, **ARM** stays greyed out, and the reason given is that no

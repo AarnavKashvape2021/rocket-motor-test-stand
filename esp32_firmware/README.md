@@ -314,7 +314,7 @@ permits up to 8 MHz SCLK.
 Every 5 s on the USB serial port (115200 baud):
 
 ```
-[ARROW] state=0 quiet=0 ctrl=1 sps=4818 drdyMiss+=0 ring=1 drop=0 raw=-4213 key=ON bus=12.31V bat=12.40V J9=GOOD J10=OPEN rssi=-48 heap=112432 txDrop=0 stalled=0
+[ARROW] state=0 quiet=0 ctrl=1 sps=4818 drdyMiss+=0 ring=1 drop=0 raw=-4213 key=ON bus=12.31V bat=12.40V J9=GOOD J10=OPEN rssi=-48 heap=112432 big=31732 min=98420 txDrop=0 stalled=0
 ```
 
 - `state` — 0 IDLE, 1 ARMED, 2 COUNTDOWN, 3 FIRING, 4 POSTBURN, 5 WAIT_LINK, 6 INIT,
@@ -325,14 +325,21 @@ Every 5 s on the USB serial port (115200 baud):
   about 2% of 4800 (static fire 2 ran 0.41% fast at its old 38400 setting). Far off that,
   the ADC is not running where MODE2 says it is. `drdyMiss+` is new DRDY timeouts since the
   last line; it should stay 0.
-- `ring` — frames waiting for the card (of 16). Should sit near 0–2. Climbing means the
+- `ring` — frames waiting for the card (of 8). Should sit near 0–2. Climbing means the
   card is falling behind.
 - `drop` — frames lost because the ring filled, since boot. Should always be 0. The ring
-  absorbs about 3.4 s of card stall at 4800 SPS.
+  absorbs about 1.5 s of card stall at 4800 SPS (worst seen on the bench: ~250 ms).
 - `key` / `bus` / `bat` — arm key state, pyro bus and battery voltage (ESP32 ADC,
-  about ±3%).
+  about ±3%). The ADC cannot read below about 0.14 V at the pin, so a dead bus or an
+  unplugged battery shows about 1.56 V (the floor times the 11:1 divider), not 0.00 V.
 - `J9` / `J10` — continuity per igniter channel (`UNKNOWN` while the key is OFF).
-- `rssi` — the strongest connected client's signal. `heap` — free heap in bytes.
+- `rssi` — the strongest connected client's signal.
+- `heap` / `big` / `min` — free heap, the largest single free block, and the lowest free
+  heap since boot, in bytes. `big` is the one that matters: WiFi, lwIP and any new task
+  need contiguous blocks. The first wireless bench run (2026-12-12) failed start-up with
+  44 KB free but `big` at 1.6 KB, which is why the SD mount and the ADC task now take their
+  memory at boot and the ring is 8 frames. If `big` falls below about 8 KB, or `min` below
+  about 30 KB, the link is in danger: report it.
 - `txDrop` — frames to the app dropped because the outgoing queue was full, since boot.
 - `stalled` — clients disconnected because a send to them failed or timed out (they had
   stopped reading: asleep, out of range, or frozen), since boot.

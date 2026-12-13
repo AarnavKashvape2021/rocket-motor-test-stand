@@ -27,6 +27,7 @@
 #include <SPI.h>
 #include <WiFi.h>
 #include "esp_bt.h"
+#include "esp_heap_caps.h"
 #include "esp_wifi.h"
 
 #include "config.h"
@@ -72,7 +73,17 @@ static TaskHandle_t  h_adc = nullptr, h_sd = nullptr, h_state = nullptr, h_init 
 static FirmwareHw*   hw = nullptr;
 static stand::StandCore* core = nullptr;
 
+static uint32_t largestBlock() {
+    return (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
+
 static void postInit(uint8_t step, uint8_t result, int32_t value, int32_t value2) {
+    // On the serial port too, so a start-up failure can be read even when the link drops.
+    // The heap figures stay until the wireless build has passed the bench (B1-B13).
+    static const char* const kResult[] = {"running", "PASS", "FAIL", "info"};
+    Serial.printf("[INIT] step %u %s (value %ld, %ld) t=%lu ms heap=%lu big=%lu\n", (unsigned)step,
+                  result < 4 ? kResult[result] : "?", (long)value, (long)value2, (unsigned long)millis(),
+                  (unsigned long)ESP.getFreeHeap(), (unsigned long)largestBlock());
     InboxItem it = {};
     it.kind = InboxItem::INIT_STEP;
     it.a = step;
@@ -84,8 +95,8 @@ static void postInit(uint8_t step, uint8_t result, int32_t value, int32_t value2
 
 // ── Tare ─────────────────────────────────────────────────────────────────────
 // Iterative zeroing at 400 SPS: repeat until two consecutive averages agree within
-// TARE_STABLE_COUNTS, then use their mean. Runs before the ADC task exists, so it has the
-// SPI bus to itself. *passes reports how many passes it took; *stable whether two agreed.
+// TARE_STABLE_COUNTS, then use their mean. Runs before the ADC task is released, so it has
+// the SPI bus to itself. *passes reports how many passes it took; *stable whether two agreed.
 static int32_t bootTare(int32_t* passes, bool* stable) {
     adc.stopContinuous();
     delay(100);
@@ -128,8 +139,17 @@ static int32_t bootTare(int32_t* passes, bool* stable) {
 
 // ── Core 1: ADC acquisition ──────────────────────────────────────────────────
 static void adcTask(void*) {
+    // Created in setup() while the heap is still whole, then parked here (not watched, not
+    // streaming) until start-up step 6 releases it. Created at step 6 instead, its stack
+    // could not be allocated on the first wireless bench run (2026-12-12).
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    // Bring-up trace (2026-12-12), kept until the bench checks pass.
+    Serial.printf("[ADC] task running on core %d, t=%lu ms\n", (int)xPortGetCoreID(), (unsigned long)millis());
     watchdogAddCurrentTask();
+    Serial.println("[ADC] watchdog subscribed");
     adc.beginStream();                  // holds VSPI for the life of the task
+    Serial.printf("[ADC] streaming, t=%lu ms\n", (unsigned long)millis());
+    bool loggedSample = false, loggedMiss = false;
 
     BurstFrame* f = ring.writeSlot();
     uint16_t n = 0;
@@ -149,6 +169,7 @@ static void adcTask(void*) {
 
     for (;;) {
         if (!adc.waitDrdy(ADS_DRDY_TIMEOUT_US)) {
+            if (!loggedMiss) { loggedMiss = true; Serial.printf("[ADC] first DRDY miss, t=%lu ms\n", (unsigned long)millis()); }
             g_drdyTimeouts.fetch_add(1, std::memory_order_relaxed);
             frameFlags |= BURST_FLAG_DRDY_MISS;
             if (++consecTimeouts >= RESET_AFTER_N_TIMEOUTS) {
@@ -163,6 +184,7 @@ static void adcTask(void*) {
         int32_t raw;
         uint8_t status;
         adc.readStreaming(raw, status);
+        if (!loggedSample) { loggedSample = true; Serial.printf("[ADC] first sample %ld, t=%lu ms\n", (long)raw, (unsigned long)millis()); }
 
         if (n == 0) {
             frameT0 = tNow;
@@ -354,8 +376,9 @@ static void initTask(void*) {
         if (bad != 0) continue;
         adc.startContinuous();
         delay(50);
-        // 6. Start the ADC task on core 1 and measure the real rate. No retry after this.
-        xTaskCreatePinnedToCore(adcTask, "adc", ADC_TASK_STACK, nullptr, ADC_TASK_PRIO, &h_adc, ADC_TASK_CORE);
+        // 6. Release the ADC task on core 1 (created and parked in setup()) and measure the
+        //    real rate. No retry after this.
+        xTaskNotifyGive(h_adc);
         delay(1300);
         const uint16_t sps = g_adcSps.load(std::memory_order_relaxed);
         const bool rateOk = sps > ADS_DATA_RATE_SPS * 98 / 100 && sps < ADS_DATA_RATE_SPS * 102 / 100;
@@ -379,13 +402,20 @@ static void stateTask(void*) {
     uint8_t contWas = packContState(sense.continuity(0), sense.continuity(1));
     bool quietWas = false;
     uint32_t lastSecond = millis();
+    uint8_t traceState = core->state(), traceCtrl = core->controller();
     InboxItem it;
     for (;;) {
         // Everything from the network, the init task and the SD task, in arrival order.
         while (xQueueReceive(inbox, &it, 0) == pdTRUE) {
             switch (it.kind) {
-                case InboxItem::CONNECT:    core->clientConnected(it.client); break;
-                case InboxItem::DISCONNECT: core->clientDisconnected(it.client); break;
+                case InboxItem::CONNECT:
+                    Serial.printf("[LINK] client %u connected, t=%lu ms\n", (unsigned)it.client, (unsigned long)millis());
+                    core->clientConnected(it.client);
+                    break;
+                case InboxItem::DISCONNECT:
+                    Serial.printf("[LINK] client %u disconnected, t=%lu ms\n", (unsigned)it.client, (unsigned long)millis());
+                    core->clientDisconnected(it.client);
+                    break;
                 case InboxItem::FRAME:      core->receive(it.client, it.data, it.len); break;
                 case InboxItem::INIT_STEP:  core->initStep((uint8_t)it.a, (uint8_t)it.b, it.c, it.d); break;
                 case InboxItem::BURST_READY:
@@ -417,6 +447,14 @@ static void stateTask(void*) {
             quietWas = quietNow;
         }
         g_state.store(core->state(), std::memory_order_release);
+        if (core->state() != traceState || core->controller() != traceCtrl) {
+            // A controller change with no "[LINK] … disconnected" before it is a lease expiry.
+            Serial.printf("[STAND] state %u -> %u, controller %u -> %u, t=%lu ms\n", (unsigned)traceState,
+                          (unsigned)core->state(), (unsigned)traceCtrl, (unsigned)core->controller(),
+                          (unsigned long)now);
+            traceState = core->state();
+            traceCtrl = core->controller();
+        }
         leds.updateStatus(core->state());
         if (now - lastSecond >= 1000) {
             lastSecond = now;
@@ -445,14 +483,15 @@ static void diagTask(void*) {
         const uint32_t miss = g_drdyTimeouts.load(std::memory_order_relaxed);
         const uint32_t sps = (uint32_t)((uint64_t)(samples - prevSamples) * 1000ULL / (now - prevMs));
         Serial.printf("[ARROW] state=%u quiet=%d ctrl=%u sps=%lu drdyMiss+=%lu ring=%lu drop=%lu "
-                      "raw=%ld key=%s bus=%.2fV bat=%.2fV J9=%s J10=%s rssi=-%u heap=%lu txDrop=%lu "
-                      "stalled=%lu\n",
+                      "raw=%ld key=%s bus=%.2fV bat=%.2fV J9=%s J10=%s rssi=-%u heap=%lu big=%lu min=%lu "
+                      "txDrop=%lu stalled=%lu\n",
                       (unsigned)core->state(), core->quiet() ? 1 : 0, (unsigned)core->controller(),
                       (unsigned long)sps, (unsigned long)(miss - prevMiss), (unsigned long)ring.depth(),
                       (unsigned long)ring.droppedFrames(), (long)g_latestRaw.load(std::memory_order_relaxed),
                       sense.keyOn() ? "ON" : "OFF", sense.busMv() / 1000.0f, sense.batteryMv() / 1000.0f,
                       PyroSense::contName(sense.continuity(0)), PyroSense::contName(sense.continuity(1)),
-                      (unsigned)hw->rssiNeg, (unsigned long)ESP.getFreeHeap(), (unsigned long)g_link.droppedTx(),
+                      (unsigned)hw->rssiNeg, (unsigned long)ESP.getFreeHeap(), (unsigned long)largestBlock(),
+                      (unsigned long)ESP.getMinFreeHeap(), (unsigned long)g_link.droppedTx(),
                       (unsigned long)g_link.stalledClosed());
         prevSamples = samples;
         prevMiss = miss;
@@ -494,6 +533,16 @@ void setup() {
     Serial.printf("[ARROW] session %lu scale=%.6g N/count (%s)\n", (unsigned long)sessionId, cal.scale,
                   src == CalSource::Nvs ? "NVS" : src == CalSource::Config ? "config.h" : "theoretical");
 
+    // Everything long-lived is taken here, before WiFi starts: once the radio and lwIP churn
+    // their buffers the heap breaks into pieces. On the first wireless bench run (2026-12-12)
+    // the SD mount and the ADC task were left to start-up; by step 6 the largest free block
+    // was 1.6 KB, the ADC task's stack could not be allocated and the link dropped.
+    if (!logger.mount()) Serial.println("[ARROW] no SD card at boot: start-up step 1 will try again");
+    if (xTaskCreatePinnedToCore(adcTask, "adc", ADC_TASK_STACK, nullptr, ADC_TASK_PRIO, &h_adc, ADC_TASK_CORE) !=
+        pdPASS) {
+        haltWithRedBlink("could not create the ADC task");
+    }
+
     g_sdMutex = xSemaphoreCreateMutex();
     inbox = xQueueCreate(INBOX_DEPTH, sizeof(InboxItem));
     if (g_sdMutex == nullptr || inbox == nullptr) haltWithRedBlink("could not create the queues");
@@ -531,8 +580,8 @@ void setup() {
     xTaskCreatePinnedToCore(stateTask, "state", STATE_TASK_STACK, nullptr, STATE_TASK_PRIO, &h_state,
                             WORKER_TASK_CORE);
     xTaskCreatePinnedToCore(diagTask, "diag", DIAG_TASK_STACK, nullptr, DIAG_TASK_PRIO, &h_diag, WORKER_TASK_CORE);
-    Serial.printf("[ARROW] tasks up; ring %lu frames; free heap %lu B\n", (unsigned long)ring.capacity(),
-                  (unsigned long)ESP.getFreeHeap());
+    Serial.printf("[ARROW] tasks up; ring %lu frames; free heap %lu B, largest block %lu B\n",
+                  (unsigned long)ring.capacity(), (unsigned long)ESP.getFreeHeap(), (unsigned long)largestBlock());
 }
 
 void loop() {

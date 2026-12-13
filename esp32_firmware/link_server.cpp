@@ -193,7 +193,10 @@ void LinkServer::_sendFrame(uint8_t client, uint8_t type, const uint8_t* payload
             // socket failed. Drop it now: otherwise every later frame to it costs this task
             // another second and the other clients' STATUS falls behind (bench check B13).
             // The close reaches StandCore as an ordinary DISCONNECT, so the lease and abort
-            // rules are unchanged, and the app reconnects.
+            // rules are unchanged, and the app reconnects. The error tells a slow reader
+            // (timeout) from a stand short of RAM (no memory) on the serial log.
+            Serial.printf("[LINK] send to client %u failed (%s), closing it, t=%lu ms\n", (unsigned)id,
+                          esp_err_to_name(err), (unsigned long)millis());
             _stalledFd[id].store(fd);
             _stalledClosed.fetch_add(1, std::memory_order_relaxed);
             httpd_sess_trigger_close(_server, fd);

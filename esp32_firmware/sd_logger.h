@@ -40,7 +40,13 @@ class SDLogger {
 public:
     SDLogger();
 
-    // Mount the card on HSPI and open the CSV. Returns false on mount/open failure;
+    // Mount the card on HSPI. Idempotent. setup() calls it before WiFi starts: the FAT
+    // layer takes ~25 KB in one block (a 4 KB cache per volume and per file slot), and
+    // taken later, mid-traffic, that block broke the heap up (bench, 2026-12-12).
+    bool mount();
+    bool isMounted() const { return _mounted; }
+
+    // Mount the card if needed and open the CSV. Returns false on mount/open failure;
     // the firmware continues without logging rather than refusing to run.
     bool begin(uint32_t sessionId, const Calibration& cal);
 
@@ -91,6 +97,7 @@ private:
     File     _bin;
     bool     _ready;
     bool     _burst;
+    bool     _mounted = false;
     uint32_t _sessionId;
     Calibration _cal;
 

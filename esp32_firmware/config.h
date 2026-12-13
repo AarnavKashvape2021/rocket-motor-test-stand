@@ -276,11 +276,15 @@ constexpr uint16_t POSTBURN_DECIMATE = ADS_DATA_RATE_SPS / 200;  // 200 SPS duri
 static_assert(ADS_DATA_RATE_SPS % 200 == 0, "CSV decimation needs a rate divisible by 200");
 
 // -- Burst ring buffer (RAM, between the two cores) -------------------------
-// Frames are 4096 B; the ring must be a power of two. 16 frames = 64 KB of DRAM. At
-// 4800 SPS a frame spans 212 ms, so the ring absorbs ~3.4 s of SD stall, against a worst
-// card stall of ~250 ms seen on the bench. It was 32 (128 KB) before WiFi: the WiFi stack,
-// httpd and the new task stacks need that DRAM, and the WROOM-32 has only ~320 KB.
-constexpr uint32_t BURST_RING_FRAMES = 16;
+// Frames are 4096 B; the ring must be a power of two. 8 frames = 32 KB of DRAM. At
+// 4800 SPS a frame spans 212 ms and 7 frames are usable, so the ring absorbs ~1.5 s of SD
+// stall, against a worst card stall of ~250 ms seen on the bench. The ring only covers
+// stalls: the burst's pre-trigger is routed live (the capture window opens at T-2 s), not
+// held back here. It was 32 frames before WiFi and 16 on the first wireless build, which
+// ran out of RAM at start-up on the bench (2026-12-12: 44 KB free, largest block 1.6 KB,
+// the ADC task's stack could not be allocated and the link dropped). WiFi, lwIP and the FAT
+// layer need that DRAM, and the WROOM-32 has only ~320 KB.
+constexpr uint32_t BURST_RING_FRAMES = 8;
 static_assert((BURST_RING_FRAMES & (BURST_RING_FRAMES - 1)) == 0,
               "BURST_RING_FRAMES must be a power of two");
 

@@ -130,14 +130,18 @@ quiet requirement better than Classic (D).
 **Phase 1: power-on, no link needed** (gates LOW throughout)
 
 1. `ignition.begin()` first, as today: gates LOW, cutoff timer created.
-2. Serial, BT memory release, frame ring allocation (before WiFi, so the 64 KB block is
+2. Serial, BT memory release, frame ring allocation (before WiFi, so the 32 KB block is
    still contiguous).
 3. LED and buzzer self-test (`LEDs::selfTest()`, unchanged).
 4. Arm-key and pyro sense, calibration and session number from NVS. NVS writes happen
    here, before any task streams data.
-5. WiFi AP, WebSocket server, comms task and state task start. Watchdog armed.
-6. State **WAIT_LINK**. LEDs show "waiting for the app" (proposed: blue blinking once every
-   2 s, green off). The ADC is held in reset and the SD card is not mounted.
+5. SD card mounted (no file opened yet) and the ADC task created but parked, so the FAT
+   layer's ~25 KB block and the task's stack also come from the heap while it is whole.
+   As built, 2026-12-12: the first bench run left both to start-up and ran out of
+   contiguous RAM (see the memory note in section 12).
+6. WiFi AP, WebSocket server, comms task and state task start. Watchdog armed.
+7. State **WAIT_LINK**. LEDs show "waiting for the app" (proposed: blue blinking once every
+   2 s, green off). The ADC is held in reset and its task is parked; no file is open.
 
 **Phase 2: runs once, when a client first takes the controller lease**
 
@@ -295,7 +299,7 @@ step. The app starts pulling at once:
   was excluded). ARM is refused while one is running (detail
   TRANSFER_ACTIVE). An ARM request cancels nothing; the app shows why it was refused.
 - The SD task and the transfer share the card through one mutex. A transfer takes it per
-  chunk; the 64 KB ring absorbs the wait for the idle CSV logging.
+  chunk; the ring (about 1.5 s of samples) absorbs the wait for the idle CSV logging.
 - Only the controller may request files (spectators could otherwise block arming).
 - File names on the card are matched against `BURST_\d{4,5}\.(bin|json)` and
   `ARROW_\d{4,5}\.csv` (number at most 65535, since the session counter can pass 9999);
@@ -409,10 +413,19 @@ none can energise a gate)
 - Shared state: a FreeRTOS queue carries events from the state, init and SD tasks to the
   comms task. STATUS is assembled from the existing atomics.
 
-**Memory:** the ring is 64 KB (16 frames, 3.4 s of SD stall at 4800 SPS against the
-250 ms worst case seen), allocated before WiFi starts. It was 128 KB before WiFi; the WiFi
-stack, httpd and the new task stacks need that DRAM. The build leaves 273 KB of the
-WROOM-32's 320 KB DRAM free after globals.
+**Memory:** the ring is 32 KB (8 frames, about 1.5 s of SD stall at 4800 SPS against the
+250 ms worst case seen), allocated before WiFi starts. The burst pre-trigger does not
+depend on it: the capture window opens at T-2 s and frames are routed live. The build
+leaves 273 KB of the WROOM-32's 320 KB DRAM free after globals.
+
+As built, 2026-12-12. The first wireless build used a 64 KB ring (16 frames; 128 KB
+before WiFi), mounted the SD card at start-up step 1 and created the ADC task at step 6.
+On the bench that left 44 KB free by step 6 with the largest block at 1.6 KB. The ADC
+task's 4 KB stack could not be allocated (0 SPS, INIT_FAIL), and the link stopped
+carrying frames from just after the SD mount until the stand faulted and memory came
+back. Fixes: the ring went to 8 frames, and the SD mount and the ADC task (parked until
+step 6) moved to boot, before WiFi. The boot banner, every start-up step and the 5 s
+diagnostic line now print free heap and the largest free block (`big=`).
 
 ## 13. Desktop app changes
 
@@ -572,8 +585,9 @@ with the measurements and a results sheet: `docs/superpowers/2026-12-12-bench-pr
   distance decides whether it is used.
 - **The DevKit antenna** overhangs the PCB's top edge by about 5 mm, and the stand
   structure is metal. Orientation matters; B5 is run with the stand assembled.
-- **Heap.** WiFi, httpd and the 64 KB ring together are untested on this board; the boot
-  and diagnostic lines print free heap.
+- **Heap.** The first bench run ran out of contiguous RAM at start-up (section 12, memory
+  note). After the fix, watch `big=` on the diagnostic line, above all during B3 (transfer)
+  and with several clients connected.
 - **Windows behaviour on a network with no internet.** Windows may flag the stand's AP as
   "No internet" and, with some settings, switch to another network. The app warns if the
   route to 192.168.4.1 disappears; the setup notes say to forget other networks or turn

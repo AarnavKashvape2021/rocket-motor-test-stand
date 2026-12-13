@@ -20,9 +20,8 @@ SDLogger::SDLogger()
 {
 }
 
-bool SDLogger::begin(uint32_t sessionId, const Calibration& cal) {
-    _sessionId = sessionId;
-    _cal       = cal;
+bool SDLogger::mount() {
+    if (_mounted) return true;
 
     // Bring the bus up on our pins FIRST. SD.begin() calls spi.begin() with no
     // arguments, and SPIClass::begin() returns early when the bus is already
@@ -38,6 +37,15 @@ bool SDLogger::begin(uint32_t sessionId, const Calibration& cal) {
         Serial.println("[SD] no card detected");
         return false;
     }
+    _mounted = true;
+    return true;
+}
+
+bool SDLogger::begin(uint32_t sessionId, const Calibration& cal) {
+    _sessionId = sessionId;
+    _cal       = cal;
+
+    if (!mount()) return false;
 
     char path[32];
     snprintf(path, sizeof(path), "/ARROW_%04lu.csv", (unsigned long)_sessionId);
