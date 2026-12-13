@@ -17,7 +17,9 @@ class FileFetcher:
                  timeout_ms: int = 1500, max_tries: int = 8) -> None:
         if size < 0 or chunk <= 0 or chunk > defs.FILE_CHUNK_MAX or window <= 0:
             raise ValueError("bad fetch parameters")
-        self.kind, self.number, self.size, self.crc32 = kind, number, size, crc32
+        # Unsigned, whatever arrives: a CRC-32 that crossed a signed 32-bit boundary comes in
+        # negative and would otherwise never verify.
+        self.kind, self.number, self.size, self.crc32 = kind, number, size, crc32 & 0xFFFFFFFF
         self.chunk, self.window = chunk, window
         self.timeout_ms, self.max_tries = timeout_ms, max_tries
         self._buf = bytearray(size)

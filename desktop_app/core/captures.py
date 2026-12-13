@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import time
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -75,12 +76,36 @@ class CaptureStore:
     def __init__(self, root: Path | None = None) -> None:
         self.root = root or default_root()
         self._pending: dict[int, dict[int, tuple[bytes, bool | None]]] = {}
+        self._csv_dest: dict[int, Path] = {}
+
+    def expect_session_csv(self, session: int, folder: Path) -> None:
+        # The next ARROW_<session>.csv to arrive belongs to the fire saved in folder.
+        self._csv_dest[session] = folder
+
+    def find(self, number: int, size: int | None = None, crc32: int = 0) -> Path | None:
+        # A saved test folder holding this fire, or None. Matched on the .bin's size and CRC-32,
+        # because a reformatted card starts its burst numbers again.
+        name = file_name(defs.FileKind.BURST_BIN, number)
+        if not self.root.is_dir():
+            return None
+        for folder in sorted(self.root.glob(f"*_BURST_{number:04d}"), reverse=True):
+            path = folder / name
+            if not path.is_file() or not path.with_suffix(".json").is_file():
+                continue
+            data = path.read_bytes()
+            if size is not None and len(data) != size:
+                continue
+            if crc32 and (zlib.crc32(data) & 0xFFFFFFFF) != crc32:
+                continue
+            return folder
+        return None
 
     def add_file(self, kind: int, number: int, data: bytes, verified: bool | None) -> Capture | None:
         # Returns the Capture once both the .bin and its .json have arrived.
         if kind == defs.FileKind.SESSION_CSV:
-            self.root.mkdir(parents=True, exist_ok=True)
-            (self.root / file_name(kind, number)).write_bytes(data)
+            dest = self._csv_dest.pop(number, self.root)
+            dest.mkdir(parents=True, exist_ok=True)
+            (dest / file_name(kind, number)).write_bytes(data)
             return None
         files = self._pending.setdefault(number, {})
         files[kind] = (data, verified)
@@ -111,14 +136,14 @@ class CaptureStore:
             fh.writelines(f"{t:.6f},{f:.3f}\n" for t, f in zip(times, force))
         return Capture(number, folder, meta, times, force, result, verified, before, quiet)
 
-    def open_folder(self, folder: Path) -> Capture:
-        # Re-open a saved test folder (Results > Open).
+    def open_folder(self, folder: Path, verified: bool | None = None) -> Capture:
+        # Re-open a saved test folder (Results > Open, or a fire already on this laptop).
         bins = sorted(folder.glob("BURST_*.bin"))
         if not bins:
             raise FileNotFoundError(f"no BURST_*.bin in {folder}")
         meta = json.loads(bins[0].with_suffix(".json").read_text(encoding="utf-8"))
         number = int(bins[0].stem.split("_")[1])
-        return self._analyse(number, folder, meta, bins[0].read_bytes(), None)
+        return self._analyse(number, folder, meta, bins[0].read_bytes(), verified)
 
 
 def save_log(folder: Path, lines: list[str]) -> Path:

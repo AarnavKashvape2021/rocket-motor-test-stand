@@ -160,7 +160,7 @@ class LinkWorker(QObject):
             self.ack.emit({"command": name.upper(), "seq": -1, "result": "LOCAL_ERROR",
                            "detail": 0, "message": str(exc)})
 
-    @pyqtSlot(int, int, int, int)
+    @pyqtSlot(int, int, object, object)          # object: a CRC-32 does not fit a signed C int
     def fetch_file(self, kind: int, number: int, size: int, crc32: int) -> None:
         if any((f.kind, f.number) == (kind, number) for f in self._fetches):
             return

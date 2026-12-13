@@ -14,6 +14,7 @@ from PyQt6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QMainWindow, QMe
 from core.captures import CaptureStore, save_log
 from core.link.worker import LinkWorker
 from core.protocol_v3 import defs
+from core.protocol_v3.fields import file_name
 from core.stand_view import TINT, TONE, StandView
 from . import theme
 from .pages.arm_fire import ArmFirePage
@@ -46,7 +47,10 @@ class MainWindow(QMainWindow):
     sigConnect = pyqtSignal(str, object)
     sigDisconnect = pyqtSignal()
     sigCommand = pyqtSignal(str, object)
-    sigFetch = pyqtSignal(int, int, int, int)
+    # kind, number, size, crc32. size and crc32 are Python ints (object): a PyQt int is a signed
+    # 32-bit C int, so a CRC-32 at or above 0x80000000 went negative, never verified, and was
+    # downloaded again forever.
+    sigFetch = pyqtSignal(int, int, object, object)
     sigAutoDownload = pyqtSignal(bool)
 
     def __init__(self, start_link: bool = True) -> None:
@@ -60,6 +64,8 @@ class MainWindow(QMainWindow):
         self._listing: list[dict] = []
         self._ready: dict[int, dict[int, dict]] = {}
         self._want_latest = False
+        self._want_csv: int | None = None        # the session whose log the next listing should fetch
+        self._crc_retries: dict[tuple[int, int], int] = {}
         self._beeped = -1
         self._sim = None
 
@@ -282,8 +288,6 @@ class MainWindow(QMainWindow):
     def _on_file_info(self, d: dict) -> None:
         if d["purpose"] == defs.FilePurpose.READY:
             self._ready.setdefault(d["number"], {})[d["kind"]] = d
-            if self.settings.get("csv_too") and d["kind"] == defs.FileKind.BURST_JSON:
-                self.sigCommand.emit("file_list", {})
             return
         if d["index"] == 0:
             self._listing = []
@@ -293,16 +297,17 @@ class MainWindow(QMainWindow):
             if self._want_latest:
                 self._want_latest = False
                 self._fetch_latest_from(self._listing)
-            if self.settings.get("csv_too"):
-                for it in self._listing:
-                    if it["kind"] == defs.FileKind.SESSION_CSV and (it["kind"], it["number"]) not in self.saved:
-                        self.sigFetch.emit(it["kind"], it["number"], it["size"], it["crc32"])
+            if self._want_csv is not None:
+                session, self._want_csv = self._want_csv, None
+                self._fetch_csv_from(self._listing, session)
 
     def _download_latest(self) -> None:
+        # The latest fire only (never every file on the card): shown on the Results page as
+        # soon as its .bin and .json are in, or at once if they are already on this laptop.
+        self.page_results.show_waiting()
         if self._ready:
             n = max(self._ready)
-            for d in self._ready[n].values():
-                self.sigFetch.emit(d["kind"], d["number"], d["size"], d["crc32"])
+            self._get_fire(n, list(self._ready[n].values()))
         else:
             self._want_latest = True
             self._route_command("file_list", {})
@@ -310,12 +315,49 @@ class MainWindow(QMainWindow):
     def _fetch_latest_from(self, items: list[dict]) -> None:
         bursts = [it for it in items if it["kind"] in (defs.FileKind.BURST_BIN, defs.FileKind.BURST_JSON)]
         if not bursts:
+            self.page_results.show_no_capture()
             self.view.log("warn", "No capture on the stand yet", "")
             return
         n = max(it["number"] for it in bursts)
-        for it in bursts:
-            if it["number"] == n:
+        self._get_fire(n, [it for it in bursts if it["number"] == n])
+
+    def _get_fire(self, number: int, files: list[dict]) -> None:
+        bin_info = next((f for f in files if f["kind"] == defs.FileKind.BURST_BIN), None)
+        folder = self.store.find(number, bin_info["size"], bin_info["crc32"]) if bin_info else None
+        if folder is not None:
+            try:
+                cap = self.store.open_folder(folder, verified=True if bin_info["crc32"] else None)
+            except (OSError, ValueError):
+                cap = None                               # unreadable copy: download it again
+            if cap is not None:
+                self.saved.update({(defs.FileKind.BURST_BIN, number), (defs.FileKind.BURST_JSON, number)})
+                self._show_capture(cap)
+                self.view.log("ok", f"Capture BURST_{number:04d} is already on this laptop", str(folder))
+                self._fetch_session_csv(cap)
+                return
+        for f in files:
+            self.sigFetch.emit(f["kind"], f["number"], f["size"], f["crc32"])
+
+    def _fetch_session_csv(self, cap) -> None:
+        # "Also download the session log": only the log of this fire's session, into its folder.
+        session = cap.meta.get("session")
+        if not self.settings.get("csv_too") or session is None:
+            return
+        if (cap.folder / file_name(defs.FileKind.SESSION_CSV, session)).exists():
+            return
+        self.store.expect_session_csv(session, cap.folder)
+        if any(it["kind"] == defs.FileKind.SESSION_CSV and it["number"] == session for it in self._listing):
+            self._fetch_csv_from(self._listing, session)
+        else:
+            self._want_csv = session
+            self._route_command("file_list", {})
+
+    def _fetch_csv_from(self, items: list[dict], session: int) -> None:
+        for it in items:
+            if it["kind"] == defs.FileKind.SESSION_CSV and it["number"] == session:
                 self.sigFetch.emit(it["kind"], it["number"], it["size"], it["crc32"])
+                return
+        self.view.log("warn", f"{file_name(defs.FileKind.SESSION_CSV, session)} is not on the stand", "")
 
     def _on_progress(self, kind: int, number: int, progress: float) -> None:
         self.view.transfer = (kind, number, progress)
@@ -328,12 +370,20 @@ class MainWindow(QMainWindow):
 
     def _on_transfer_done(self, d: dict) -> None:
         self.view.transfer = None
-        self.saved.add((d["kind"], d["number"]))
+        key = (d["kind"], d["number"])
+        self.saved.add(key)
         if d["verified"] is False:
-            self.view.log("bad", "Capture failed its CRC check", "Downloading it again")
-            self.saved.discard((d["kind"], d["number"]))
-            self.sigFetch.emit(d["kind"], d["number"], len(d["data"]), d["crc32"])
-            return
+            # One more try, then keep it marked unverified: a file that is damaged on the card
+            # fails every time, and an endless retry keeps the stand busy (ARM waits for it).
+            if self._crc_retries.get(key, 0) < 1:
+                self._crc_retries[key] = self._crc_retries.get(key, 0) + 1
+                self.view.log("bad", "Capture failed its CRC check", "Downloading it again")
+                self.saved.discard(key)
+                self.sigFetch.emit(d["kind"], d["number"], len(d["data"]), d["crc32"])
+                return
+            self.view.log("bad", f"{file_name(*key)} failed its CRC check twice",
+                          "Kept, marked unverified: the copy on the card may be damaged")
+        self._crc_retries.pop(key, None)
         cap = self.store.add_file(d["kind"], d["number"], d["data"], d["verified"])
         if cap is None:
             return
@@ -341,6 +391,7 @@ class MainWindow(QMainWindow):
         lines = [f"{a.time}  {a.title}  {a.detail}" for a in reversed(self.view.activity)]
         save_log(cap.folder, lines)
         self.view.log("ok", f"Capture BURST_{cap.number:04d} saved", str(cap.folder))
+        self._fetch_session_csv(cap)
         if self.settings.get("auto_open"):
             self.go("results")
 

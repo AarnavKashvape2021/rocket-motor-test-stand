@@ -124,6 +124,93 @@ def test_escape_aborts_a_countdown(qapp, window):
     spin(qapp, lambda: w.view.state == S.IDLE)    # and the app sees it on the next STATUS
 
 
+def _seed_card(model) -> None:
+    # Older sessions and fires already on the card, as on the stand after a few weeks' use.
+    from sim import burst as burstmod
+    cfg, K = model.cfg, defs.FileKind
+    for session in (50, 51, 52):
+        model.files[(K.SESSION_CSV, session)] = b"t_us,raw_counts,force_n,event\n0,0,0,\n"
+    for number, session in ((3, 51), (4, 52)):
+        blob = burstmod.make_burst(cfg.sample_rate, 3.0, 0, 1_000_000, cfg.ignition_delay_s, cfg.tare,
+                                   cfg.scale, cfg.noise_n, seed=number)
+        side = burstmod.make_sidecar(session, number, cfg.sample_rate, blob, 0, 1_000_000, cfg.pulse_ms, 1,
+                                     cfg.tare, cfg.scale, 0, 0)
+        model.files[(K.BURST_BIN, number)] = blob
+        model.files[(K.BURST_JSON, number)] = side
+    model.next_burst = 5
+
+
+def _record_fetches(w) -> list[str]:
+    from core.protocol_v3.fields import file_name
+    fetched: list[str] = []
+    w.sigFetch.connect(lambda kind, number, size, crc: fetched.append(file_name(kind, number)))
+    return fetched
+
+
+def test_download_firing_data_gets_only_the_latest_fire_and_shows_it(qapp, window):
+    w, server = window
+    _seed_card(server.model)
+    w.settings.set("csv_too", True)
+    fetched = _record_fetches(w)
+    w.go("results")
+    w.page_results.download_btn.click()
+    spin(qapp, lambda: w.page_results.capture is not None)
+    cap = w.page_results.capture
+    assert cap.number == 4 and len(cap.times) > 1000          # drawn on this page at once
+    spin(qapp, lambda: (cap.folder / "ARROW_0052.csv").exists())
+    # Only that fire: its pair and its own session log (session 52), none of the others.
+    assert sorted(fetched) == ["ARROW_0052.csv", "BURST_0004.bin", "BURST_0004.json"]
+
+
+def test_download_firing_data_shows_a_saved_fire_without_fetching_it_again(qapp, window):
+    w, server = window
+    _seed_card(server.model)
+    w.page_results.download_btn.click()
+    spin(qapp, lambda: w.page_results.capture is not None)
+    folder = w.page_results.capture.folder
+    fetched = _record_fetches(w)
+    w.page_results.capture = None
+    w.page_results.download_btn.click()
+    spin(qapp, lambda: w.page_results.capture is not None)
+    assert w.page_results.capture.folder == folder and fetched == []
+
+
+def test_download_firing_data_fetches_again_when_the_stand_has_a_different_fire(qapp, window):
+    # A reformatted card reuses burst numbers: the copy on the laptop must match by CRC.
+    w, server = window
+    _seed_card(server.model)
+    w.page_results.download_btn.click()
+    spin(qapp, lambda: w.page_results.capture is not None)
+    import zlib
+    from sim import burst as burstmod
+    cfg = server.model.cfg
+    blob = burstmod.make_burst(cfg.sample_rate, 3.0, 0, 1_000_000, cfg.ignition_delay_s, cfg.tare, cfg.scale,
+                               cfg.noise_n, seed=99)
+    # Seed 99's CRC-32 is above 0x80000000: before the fix it went negative through a PyQt
+    # int signal, never verified, and was downloaded again forever.
+    assert zlib.crc32(blob) >= 0x80000000
+    server.model.files[(defs.FileKind.BURST_BIN, 4)] = blob
+    server.model.files[(defs.FileKind.BURST_JSON, 4)] = burstmod.make_sidecar(
+        52, 4, cfg.sample_rate, blob, 0, 1_000_000, cfg.pulse_ms, 1, cfg.tare, cfg.scale, 0, 0)
+    fetched = _record_fetches(w)
+    w.page_results.capture = None
+    w.page_results.download_btn.click()
+    spin(qapp, lambda: w.page_results.capture is not None)
+    assert "BURST_0004.bin" in fetched and w.page_results.capture.verified is True
+
+
+def test_a_capture_that_never_passes_its_crc_is_tried_twice_then_shown_unverified(qapp, window, monkeypatch):
+    w, server = window
+    _seed_card(server.model)
+    real = server.model._known_crc
+    monkeypatch.setattr(server.model, "_known_crc",
+                        lambda kind, number: (real(kind, number) ^ 1) if kind == defs.FileKind.BURST_BIN else 0)
+    fetched = _record_fetches(w)
+    w.page_results.download_btn.click()
+    spin(qapp, lambda: w.page_results.capture is not None)
+    assert fetched.count("BURST_0004.bin") == 2 and w.page_results.capture.verified is False
+
+
 def test_closing_while_armed_asks_first(qapp, window, prompts):
     w, server = window
     w.page_arm.arm_btn.click()

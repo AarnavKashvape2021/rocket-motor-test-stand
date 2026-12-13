@@ -38,7 +38,7 @@ def rise_time_s(t: np.ndarray, f: np.ndarray, start: int, peak_t: float) -> floa
 
 class ResultsPage(QWidget):
     command = pyqtSignal(str, object)
-    fetch = pyqtSignal(int, int, int, int)       # kind, number, size, crc32
+    fetch = pyqtSignal(int, int, object, object)   # kind, number, size, crc32 (object: a CRC-32 overflows int)
     download_latest = pyqtSignal()
     open_folder = pyqtSignal(object)             # Path or None
 
@@ -52,7 +52,10 @@ class ResultsPage(QWidget):
         actions = QHBoxLayout()
         dl = QPushButton("⤓  Download firing data")
         dl.setObjectName("primary")
+        dl.setToolTip("The latest fire only: shown below as soon as it is in. Older files are in "
+                      "Files on the stand.")
         dl.clicked.connect(self.download_latest.emit)
+        self.download_btn = dl
         self.open_btn = QPushButton("Open test folder")
         self.open_btn.clicked.connect(lambda: self.open_folder.emit(self.capture.folder if self.capture else None))
         load = QPushButton("Open a saved test…")
@@ -167,6 +170,17 @@ class ResultsPage(QWidget):
     def _show_transfer_idle(self) -> None:
         self._icon("·", "off")
         self.t_bar.setValue(0)
+
+    def show_waiting(self) -> None:
+        self._icon("⤓", "info")
+        self.t_title.setText("Fetching the latest fire")
+        self.t_detail.setText("Asking the stand for its newest capture. It appears below as soon as it is in.")
+        self.t_bar.setValue(0)
+
+    def show_no_capture(self) -> None:
+        self._show_transfer_idle()
+        self.t_title.setText("No capture on the stand yet")
+        self.t_detail.setText("After a burn the stand sends its capture here automatically.")
 
     def set_transfer(self, kind: int, number: int, progress: float) -> None:
         self._icon("⤓", "info")

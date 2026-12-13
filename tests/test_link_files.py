@@ -26,6 +26,19 @@ def test_whole_file_arrives_and_verifies():
     assert f.data() == blob and f.verified() is True and f.progress == 1.0
 
 
+def test_a_crc_that_went_through_a_signed_int_still_verifies():
+    # A CRC-32 at or above 0x80000000 arrived negative through a PyQt int signal and never
+    # verified, so the app downloaded the file again forever (found 2026-12-12).
+    blob = next(b for b in (os.urandom(4096) for _ in range(64)) if zlib.crc32(b) >= 0x80000000)
+    signed = zlib.crc32(blob) - (1 << 32)
+    f = FileFetcher(0, 4, len(blob), signed)
+    now = 0
+    while not f.done:
+        _serve(f, blob, now)
+        now += 10
+    assert f.verified() is True
+
+
 def test_window_limits_outstanding_requests():
     f = FileFetcher(0, 1, 100_000)
     first = f.next_requests(0)
