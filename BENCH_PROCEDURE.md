@@ -152,8 +152,10 @@ under 20 s; the scope never triggered.
   igniter has continuity.
 - **P3** Key OFF, dummy back on J9, key ON. `J9=GOOD J10=OPEN`; the app's Igniters card
   agrees. Leave it like this unless a check says otherwise.
-- **P4** Put the known mass on the load cell. The app's thrust reading is the mass times
-  9.80665 m/s², within 0.5%. If not, calibrate on the Calibration page before going on.
+- **P4** Put the known mass on the load cell, loading it the way the motor will. The app's
+  thrust reading must go **up** (positive), to the mass times 9.80665 m/s², within 0.5%.
+  If it goes negative, flip `LOADCELL_INVERTED` in `config.h` and reflash; the calibration
+  cannot fix the sign. If it is positive but off, calibrate on the Calibration page.
 - **P5** Flash `esp32_firmware/tools/throughput_test` with this SD card: 0 drops. Then
   reflash the wireless firmware and repeat B1 steps 4-5.
 

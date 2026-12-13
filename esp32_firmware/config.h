@@ -535,8 +535,33 @@ constexpr uint8_t AIN0 = 0x0, AIN1 = 0x1, AIN2 = 0x2, AIN3 = 0x3, AIN4 = 0x4,
 // -- Load cell channel ADC config ------------------------------------------
 // J2 SIG+ / SIG- through the 10k/2.2nF/220pF filter (R30/R31, C30-C32) to AIN2/AIN3.
 // AIN0/AIN1 are the reference, so they must never be selected as a signal input.
-constexpr uint8_t LOADCELL_MUXP = AIN2;  // [LC_P_F] (+)
-constexpr uint8_t LOADCELL_MUXN = AIN3;  // [LC_N_F] (-)
+//
+// Polarity. Everything downstream assumes the raw counts RISE with thrust: the app's
+// known-mass fit refuses a falling slope, SET_CALIB refuses a scale <= 0, and the
+// decoder and analysis look for a positive burn. Which way the bridge swings depends on
+// the cell's wire colours and on which way the motor loads it, so set this to match the
+// rig, never by negating the scale.
+//
+// true from 2026-12-13: on PCB rev A in the stand, with the cell wired to J2 as its
+// silkscreen says (3:S+ 4:S-) and the board checked (J2.3 -> R30 -> AIN2, J2.4 -> R31 ->
+// AIN3), a load read NEGATIVE. The wiring is right by the Rudrra RSL 301 datasheet
+// (rudrra.com S-Beam-Load-Cell.pdf): Red +Input -> J2.1 +5VA, Black -Input -> J2.2 GND,
+// Green +Output -> J2.3 S+, White -Output -> J2.4 S-. The datasheet gives no output sign,
+// but Rudrra calibrates its S-types in tension and an S-beam conventionally reads positive
+// in tension, so a motor pushing on it (compression) reads negative, which is what the
+// bench showed. Swapping MUXP/MUXN inverts the ADC's input, exactly like
+// swapping the S+/S- wires at J2: same gain, same noise, and the calibration magnitude
+// (2.1275e-5 N/count) carries over. The sidecar's ads_inpmux records which way a capture
+// was taken (0x23 normal, 0x32 inverted).
+//
+// Check after any rewiring or remounting: press on the cell in the thrust direction and
+// the app's force must go UP (bench procedure P4).
+constexpr bool    LOADCELL_INVERTED = true;
+constexpr uint8_t LOADCELL_MUXP = LOADCELL_INVERTED ? AIN3 : AIN2;  // (+)
+constexpr uint8_t LOADCELL_MUXN = LOADCELL_INVERTED ? AIN2 : AIN3;  // (-)
+static_assert((LOADCELL_MUXP == AIN2 && LOADCELL_MUXN == AIN3) ||
+              (LOADCELL_MUXP == AIN3 && LOADCELL_MUXN == AIN2),
+              "the load cell is AIN2/AIN3 (LC_P_F/LC_N_F) on PCB rev A, in either order");
 
 // REFMUX (0Fh): RMUXP bits[5:3], RMUXN bits[2:0]; 001 selects AIN0 / AIN1 (datasheet
 // Table 50). 0x09 = external reference on AIN0(+)/AIN1(-), which PCB rev A wires to the

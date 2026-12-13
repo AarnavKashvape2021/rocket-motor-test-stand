@@ -111,7 +111,7 @@ static const RegSetting kRegs[] = {
     // bypassed, so it is worth restating: gain goes high, data rate goes low.
     {REG_MODE2, (uint8_t)((LOADCELL_GAIN_CODE << 4) | DR_OPERATIONAL), "MODE2"},
 
-    // INPMUX: AIN2(+)/AIN3(-) differential — the load cell pair (J2) on PCB rev A.
+    // INPMUX: the load cell pair (J2) on AIN2/AIN3, polarity per LOADCELL_INVERTED.
     {REG_INPMUX, (uint8_t)((LOADCELL_MUXP << 4) | LOADCELL_MUXN), "INPMUX"},
 
     // REFMUX: external reference on AIN0/AIN1 = the +5VA bridge excitation rail and GND,

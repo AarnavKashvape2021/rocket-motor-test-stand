@@ -128,7 +128,9 @@ void configureADC() {
     writeReg(REG_MODE0, 0x00);                           // no chop, no delay
     writeReg(REG_MODE1, 0x00);                           // sinc1 filter
     writeReg(REG_MODE2, (uint8_t)((GAIN_32 << 4) | DR_1200));
-    writeReg(REG_INPMUX, 0x23);                          // AIN2(+) / AIN3(-): load cell J2
+    writeReg(REG_INPMUX, 0x32);                          // AIN3(+) / AIN2(-): load cell J2, inverted
+                                                         // so thrust reads positive; keep in step
+                                                         // with LOADCELL_INVERTED in config.h
     writeReg(REG_REFMUX, 0x09);                          // external ref AIN0/AIN1 (+5VA/GND)
     writeReg(REG_IDACMUX, 0xBB);                         // IDACs to "no connection" (0xFF is reserved)
     writeReg(REG_IDACMAG, 0x00);

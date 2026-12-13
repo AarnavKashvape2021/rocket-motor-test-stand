@@ -225,7 +225,7 @@ void SDLogger::_writeSidecar(BurstInfo& info, uint32_t captureStartUs, uint32_t 
         "  \"sample_rate_sps\": %lu,\n"
         "  \"pga_gain\": %u,\n"
         "  \"ads_interface\": %u,\n"   // marks captures made after the framing fix
-        "  \"ads_inpmux\": %u,\n"      // 35 = 0x23 AIN2/AIN3 (PCB rev A); 1 = AIN0/AIN1 (harness)
+        "  \"ads_inpmux\": %u,\n"      // 0x23 AIN2+/AIN3-, 0x32 inverted (PCB rev A); 0x01 harness
         "  \"ads_refmux\": %u,\n"      // 9 = 0x09 AIN0/AIN1 external (PCB rev A); 36 = 0x24 AVDD/AVSS
         "  \"vref_v\": %.4f,\n"
         "  \"samples_per_frame\": %u,\n"

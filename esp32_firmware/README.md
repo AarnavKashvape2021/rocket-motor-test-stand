@@ -5,7 +5,7 @@ socketed on the **TEST STAND DAQ (ESP32) PCB rev A** (KiCad project
 `PCBs/test_stand_esp32`). One load cell, one SD card, two pyro channels behind an arm
 key, commanded over USB serial (the PCB has no button).
 
-- **ADC:** ADS1262, load cell on **AIN2(+) / AIN3(−)**, **PGA gain 32**,
+- **ADC:** ADS1262, load cell on **AIN2 / AIN3** (read inverted, AIN3(+) / AIN2(−), so thrust is positive: `LOADCELL_INVERTED` in `config.h`), **PGA gain 32**,
   **4800 SPS through the sinc4 filter** (−3 dB at 1077 Hz), ratiometric to the **external
   reference on AIN0/AIN1** (the +5VA bridge excitation rail). Until 2026-11 it ran
   38400 SPS, which the chip can only do with sinc5: about 12× the noise (datasheet
@@ -53,7 +53,7 @@ history. The `tools/` sketches mirror these pins by hand.
 | Input | Connected to | Use |
 |---|---|---|
 | AIN0 / AIN1 | +5VA / GND (net ties NT1, NT2), 100 nF across | **reference** (REFMUX 0x09) |
-| AIN2 / AIN3 | J2 load cell SIG+ / SIG− | **sampled**, gain 32 (INPMUX 0x23) |
+| AIN2 / AIN3 | J2 load cell SIG+ / SIG− | **sampled**, gain 32 (INPMUX 0x32: read inverted so thrust is positive; 0x23 with `LOADCELL_INVERTED` false) |
 | AIN4 / AIN5 | J3 strain bridge SIG+ / SIG− | wired, not sampled |
 | AIN6 / AIN7 | J4 pressure SIG / return | wired, not sampled (needs PGA bypass) |
 | AIN8 / AIN9 | J5 NTC top / return (10 kΩ R36 to +5VA) | wired, not sampled (needs PGA bypass) |
@@ -208,6 +208,7 @@ Until calibrated, force uses the theoretical scale from `config.h`: a 300 kg cel
 
 1. Flash `tools/lc_test` with `CAL_MODE = 1` and open the Serial Monitor at 115200.
 2. With the cell unloaded, let the tare settle. Then hang at least three known masses (5, 10, 20 kg), loading them up and then back down, and note the tared counts for each.
+   Load the cell the way the motor will. The counts must rise with load: if they fall, flip `LOADCELL_INVERTED` in `config.h` (and the INPMUX write in `lc_test`), because a negative scale is refused.
 3. Fit N/count as the slope of (mass × 9.80665) against counts. Check the residuals; loading and unloading should agree.
 4. Put the slope in `CALIBRATED_N_PER_COUNT` in `config.h`, flash `esp32_firmware`, and confirm the boot log says `(config.h)`.
 5. Check a fourth mass reads within 0.5%.
