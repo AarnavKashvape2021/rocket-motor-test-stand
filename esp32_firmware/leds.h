@@ -1,14 +1,15 @@
 #pragma once
 // leds.h — LED and buzzer status indicators.
 // All patterns are non-blocking (millis()-derived), except the boot self-test.
-// Buzzer is a passive piezo driven by tone()/noTone().
+// Buzzer BZ1 hangs off a low-side FET (PCB rev A). A magnetic transducer is driven with
+// tone()/noTone(); an active buzzer (config.h BUZZER_IS_ACTIVE) is switched DC.
 
 #include <Arduino.h>
 #include "config.h"
 
 class LEDs {
 public:
-    LEDs() : _state(STATE_IDLE), _buzzerFreq(0) {}
+    LEDs() : _state(STATE_WAIT_LINK), _buzzing(false) {}
 
     // Set pin modes and turn everything off. Call once from setup().
     void begin();
@@ -23,7 +24,7 @@ public:
 
 private:
     uint8_t  _state;
-    uint16_t _buzzerFreq;  // currently sounding frequency, 0 = silent
+    bool     _buzzing;
 
     void _updateLeds();
 
@@ -34,7 +35,7 @@ private:
 
     // tone() reprograms an LEDC channel on every call, so re-issuing it on each 2 ms
     // tick would be pure churn (and audibly restarts the waveform). These latch on
-    // _buzzerFreq and only touch the hardware when the requested tone changes.
-    void _buzz(uint16_t freq);
+    // _buzzing and only touch the hardware when the buzzer turns on or off.
+    void _buzz();
     void _stopBuzzer();
 };

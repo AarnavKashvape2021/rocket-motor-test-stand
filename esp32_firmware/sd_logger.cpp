@@ -1,6 +1,9 @@
 // sd_logger.cpp — SD card logging implementation.
 
 #include "sd_logger.h"
+#include "shared_state.h"
+#include "src/protocol/crc32.h"
+#include "src/protocol/fields.h"
 #include <SPI.h>
 #include <SD.h>
 
@@ -11,14 +14,14 @@ static SPIClass s_sdSpi(HSPI);
 SDLogger::SDLogger()
     : _ready(false), _burst(false), _sessionId(0),
       _cal{0, DEFAULT_N_PER_COUNT},
-      _decimCounter(0), _burstSamples(0), _burstFrames(0), _burstFirstUs(0),
-      _writeErrors(0), _bytesWritten(0), _maxWriteUs(0), _csvLen(0)
+      _decimCounter(0), _burstSamples(0), _burstFrames(0), _burstFirstUs(0), _burstFireUs(0),
+      _writeErrors(0), _burstNumber(0), _nextBurst(1), _binCrc(0), _binBytes(0),
+      _bytesWritten(0), _maxWriteUs(0), _csvLen(0)
 {
 }
 
-bool SDLogger::begin(uint32_t sessionId, const Calibration& cal) {
-    _sessionId = sessionId;
-    _cal       = cal;
+bool SDLogger::mount() {
+    if (_mounted) return true;
 
     // Bring the bus up on our pins FIRST. SD.begin() calls spi.begin() with no
     // arguments, and SPIClass::begin() returns early when the bus is already
@@ -34,6 +37,15 @@ bool SDLogger::begin(uint32_t sessionId, const Calibration& cal) {
         Serial.println("[SD] no card detected");
         return false;
     }
+    _mounted = true;
+    return true;
+}
+
+bool SDLogger::begin(uint32_t sessionId, const Calibration& cal) {
+    _sessionId = sessionId;
+    _cal       = cal;
+
+    if (!mount()) return false;
 
     char path[32];
     snprintf(path, sizeof(path), "/ARROW_%04lu.csv", (unsigned long)_sessionId);
@@ -43,6 +55,7 @@ bool SDLogger::begin(uint32_t sessionId, const Calibration& cal) {
         return false;
     }
 
+    _nextBurst = _scanNextBurst();
     _csv.print("t_us,raw_counts,force_n,event\n");
     _csv.flush();
     _ready = true;
@@ -91,6 +104,8 @@ void SDLogger::consumeFrame(const BurstFrame& f, uint16_t decimate) {
         if (dt > _maxWriteUs) _maxWriteUs = dt;
 
         if (written != BURST_FRAME_BYTES) _writeErrors++;
+        _binCrc = arrow::v3::crc32((const uint8_t*)&f, written, _binCrc);
+        _binBytes += written;
         _bytesWritten += written;
         _burstFrames++;
         _burstSamples += f.count;
@@ -128,15 +143,16 @@ void SDLogger::logEvent(const char* label, uint32_t t_us) {
     flushCsv();
 }
 
-void SDLogger::beginBurst() {
+void SDLogger::beginBurst(uint32_t fireStartUs) {
     if (!_ready || _burst) return;
 
     // Commit everything pending before switching modes, so the CSV is consistent up
     // to the ignition event even if the burst write path later fails.
     flushCsv();
 
+    _burstNumber = _nextBurst++;
     char path[32];
-    snprintf(path, sizeof(path), "/BURST_%04lu.bin", (unsigned long)_sessionId);
+    snprintf(path, sizeof(path), "/BURST_%04u.bin", (unsigned)_burstNumber);
     _bin = SD.open(path, FILE_WRITE);
     if (!_bin) {
         Serial.print("[SD] could not create "); Serial.println(path);
@@ -147,35 +163,70 @@ void SDLogger::beginBurst() {
     _burstSamples = 0;
     _burstFrames  = 0;
     _burstFirstUs = 0;
+    _binCrc       = 0;
+    _binBytes     = 0;
+    _burstFireUs  = fireStartUs;
     _burst        = true;
     Serial.print("[SD] burst capture -> "); Serial.println(path);
 }
 
-void SDLogger::endBurst() {
-    if (!_burst) return;
+BurstInfo SDLogger::endBurst(uint32_t captureStartUs, uint32_t unixAtBoot) {
+    BurstInfo info{};
+    if (!_burst) return info;
     _burst = false;
 
     if (_bin) {
         _bin.flush();
         _bin.close();
     }
-    _writeSidecar();
+    info.number = _burstNumber;
+    info.binSize = _binBytes;
+    info.binCrc = _binCrc;
+    _writeSidecar(info, captureStartUs, unixAtBoot);
+    return info;
 }
 
-void SDLogger::_writeSidecar() {
+uint16_t SDLogger::_scanNextBurst() {
+    // One past the highest BURST_nnnn.bin on the card, so a new burn never overwrites.
+    uint16_t highest = 0;
+    File root = SD.open("/");
+    if (!root) return 1;
+    for (File f = root.openNextFile(); f; f = root.openNextFile()) {
+        uint8_t kind = 0;
+        uint16_t number = 0;
+        const char* name = f.name();
+        if (name[0] == '/') name++;
+        if (arrow::v3::parseFileName(name, kind, number) && kind == arrow::v3::FileKind::BURST_BIN &&
+            number > highest) {
+            highest = number;
+        }
+        f.close();
+    }
+    root.close();
+    return highest < 0xFFFF ? (uint16_t)(highest + 1) : 0xFFFF;
+}
+
+void SDLogger::_writeSidecar(BurstInfo& info, uint32_t captureStartUs, uint32_t unixAtBoot) {
     char path[32];
-    snprintf(path, sizeof(path), "/BURST_%04lu.json", (unsigned long)_sessionId);
+    snprintf(path, sizeof(path), "/BURST_%04u.json", (unsigned)_burstNumber);
     File j = SD.open(path, FILE_WRITE);
     if (!j) { _writeErrors++; return; }
 
     // Everything the decoder needs to turn raw counts into a timestamped thrust curve.
-    char buf[512];
+    char buf[1024];
     const int n = snprintf(
         buf, sizeof(buf),
         "{\n"
         "  \"session\": %lu,\n"
+        "  \"burst\": %u,\n"
+        "  \"capture_start_t_us\": %lu,\n"   // pre-trigger start, micros()
+        "  \"bin_crc32\": %lu,\n"            // CRC-32 of the .bin (FILE_INFO)
+        "  \"unix_time_s\": %lu,\n"
         "  \"sample_rate_sps\": %lu,\n"
         "  \"pga_gain\": %u,\n"
+        "  \"ads_interface\": %u,\n"   // marks captures made after the framing fix
+        "  \"ads_inpmux\": %u,\n"      // 0x23 AIN2+/AIN3-, 0x32 inverted (PCB rev A); 0x01 harness
+        "  \"ads_refmux\": %u,\n"      // 9 = 0x09 AIN0/AIN1 external (PCB rev A); 36 = 0x24 AVDD/AVSS
         "  \"vref_v\": %.4f,\n"
         "  \"samples_per_frame\": %u,\n"
         "  \"frame_bytes\": %u,\n"
@@ -184,11 +235,22 @@ void SDLogger::_writeSidecar() {
         "  \"frames_written\": %lu,\n"
         "  \"samples_written\": %lu,\n"
         "  \"first_frame_t_us\": %lu,\n"
+        "  \"fire_start_t_us\": %lu,\n"   // gate-on, same micros() clock as the frames
+        "  \"gate_pulse_ms\": %u,\n"
+        "  \"fire_channels\": %u,\n"   // bit 0 = J9, bit 1 = J10
+        "  \"pulse_cut_t_us\": %lu,\n" // 0 = the pulse ran its full length
         "  \"write_errors\": %lu\n"
         "}\n",
         (unsigned long)_sessionId,
+        (unsigned)_burstNumber,
+        (unsigned long)captureStartUs,
+        (unsigned long)_binCrc,
+        (unsigned long)(unixAtBoot ? unixAtBoot + millis() / 1000UL : 0UL),
         (unsigned long)ADS_DATA_RATE_SPS,
         (unsigned)ADS_PGA_GAIN,
+        (unsigned)INTERFACE_STATUS_ONLY,
+        (unsigned)((LOADCELL_MUXP << 4) | LOADCELL_MUXN),
+        (unsigned)LOADCELL_REFMUX,
         ADS_VREF_V,
         (unsigned)SAMPLES_PER_FRAME,
         (unsigned)BURST_FRAME_BYTES,
@@ -197,9 +259,18 @@ void SDLogger::_writeSidecar() {
         (unsigned long)_burstFrames,
         (unsigned long)_burstSamples,
         (unsigned long)_burstFirstUs,
+        (unsigned long)_burstFireUs,
+        (unsigned)DEFAULT_FIRE_PULSE_MS,
+        (unsigned)g_fireChannels.load(std::memory_order_relaxed),
+        (unsigned long)g_pulseCutUs.load(std::memory_order_acquire),
         (unsigned long)_writeErrors);
 
-    if (n > 0) j.write((const uint8_t*)buf, (size_t)n);
+    if (n > 0 && n < (int)sizeof(buf)) {
+        j.write((const uint8_t*)buf, (size_t)n);
+        info.jsonSize = (uint32_t)n;
+        info.jsonCrc = arrow::v3::crc32((const uint8_t*)buf, (size_t)n);
+        info.ok = true;
+    }
     j.flush();
     j.close();
     Serial.print("[SD] burst metadata -> "); Serial.println(path);

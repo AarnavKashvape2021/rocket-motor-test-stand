@@ -58,6 +58,10 @@
 // pattern. It has been removed from the pass/fail logic below. See the matching note
 // on STATUS_ADC1 in esp32_firmware/config.h.
 //
+// !! 2026-10: that "reads 0" observation is VOID. INTERFACE was written 0x08, which
+// disables the status byte, so rx[1] was the data MSB, not STATUS (and the sticky
+// REF/PGA alarms below were data bits too). Now 0x04; re-measure before trusting it.
+//
 // Ringing-induced duplicates in ISR mode are now inferred instead from two things
 // that ARE valid regardless of read method: spuriousWakes (task woke but DRDY had
 // already gone back high — a directly-observed pin condition) and possibleDupValue
@@ -82,12 +86,13 @@
 // Input selection. The load cell pair is the real signal path and the one worth
 // qualifying. The internal temperature sensor needs no external wiring, which makes
 // it a convenient smoke test — but see the gain note below.
-#define INPMUX_LOADCELL 0x01   // AIN0(+) / AIN1(-)
+#define INPMUX_LOADCELL 0x23   // AIN2(+) / AIN3(-): load cell J2 on PCB rev A
 #define INPMUX_TEMPSENS 0xBB   // internal temperature sensor
 
 #define INPMUX_SEL  INPMUX_LOADCELL
-#define REFMUX_SEL  0x24       // AVDD/AVSS ratiometric. Use 0x00 (internal 2.5 V ref)
-                               // if you switch INPMUX_SEL to the temperature sensor.
+#define REFMUX_SEL  0x09       // external ref AIN0/AIN1 = +5VA/GND, ratiometric. Use 0x00
+                               // (internal 2.5 V ref) if you switch INPMUX_SEL to the
+                               // temperature sensor.
 #define GAIN_CODE   0x05       // 0x05 = gain 32, 0x00 = gain 1
 #define DR_CODE     0x0F       // 38400 SPS — ADS1262 maximum
 #define EXPECTED_SPS 38400.0f
@@ -98,21 +103,26 @@
 // byte-identical to a real one and destroys the only visual evidence of a ringing DRDY
 // line. At gain 1 the LSB noise makes genuine samples differ.
 
-// ADS1262 pins (VSPI)
-static const int SCK_PIN   = 5;
+// ADS1262 pins (VSPI) — mirror of config.h, PCB rev A
+static const int SCK_PIN   = 18;
 static const int MISO_PIN  = 19;
-static const int MOSI_PIN  = 18;
-static const int CS_PIN    = 17;
-static const int START_PIN = 16;
-static const int RST_PIN   = 4;
-static const int DRDY_PIN  = 21;
+static const int MOSI_PIN  = 23;
+static const int CS_PIN    = 5;
+static const int START_PIN = 22;
+static const int RST_PIN   = 21;
+static const int DRDY_PIN  = 4;
 static const uint32_t ADS_SPI_HZ = 8000000;   // datasheet maximum
 
-// SD card pins (HSPI)
-static const int SD_SCK  = 25;
-static const int SD_MISO = 33;
-static const int SD_MOSI = 26;
-static const int SD_CS   = 27;
+// MOSFET gates (mirror of config.h MOSFET_GATE_PIN / MOSFET_GATE_PIN_2). This sketch
+// never fires; it drives both gates LOW so the ignition outputs never float.
+static const int GATE1_PIN = 25;
+static const int GATE2_PIN = 26;
+
+// SD card pins (HSPI) — mirror of config.h, PCB rev A
+static const int SD_SCK  = 14;
+static const int SD_MISO = 27;
+static const int SD_MOSI = 13;
+static const int SD_CS   = 15;
 static const uint32_t SD_SPI_HZ = 8000000;
 SPIClass spiSD(HSPI);
 
@@ -278,6 +288,10 @@ static void adcTask(void*) {
 }
 
 void setup() {
+    // SAFETY: gates LOW before anything else (see GATE1_PIN).
+    pinMode(GATE1_PIN, OUTPUT); digitalWrite(GATE1_PIN, LOW);
+    pinMode(GATE2_PIN, OUTPUT); digitalWrite(GATE2_PIN, LOW);
+
     Serial.begin(115200);
     delay(2000);
     Serial.println("\n===== ADS1262 throughput test =====");
@@ -322,7 +336,9 @@ void setup() {
     SPI.begin(SCK_PIN, MISO_PIN, MOSI_PIN, -1);   // CS driven by hand
     SPI.beginTransaction(SPISettings(ADS_SPI_HZ, MSBFIRST, SPI_MODE1));
 
-    writeRegister(0x02, 0x08);                             // INTERFACE: STATUS byte on
+    writeRegister(0x02, 0x04);                             // INTERFACE: STATUS byte on, no checksum
+                                                           // (0x08 was TIMEOUT with STATUS OFF —
+                                                           //  datasheet Table 9-37)
     writeRegister(0x03, 0x00);                             // MODE0: no chop, no delay
     writeRegister(0x04, 0x00);                             // MODE1: sinc1 (NOT the FIR default)
     writeRegister(0x05, (GAIN_CODE << 4) | DR_CODE);       // MODE2: gain high, rate low
@@ -458,7 +474,7 @@ void loop() {
     }
     if (statusOr & 0x10) {
         Serial.println("WARN: REF_ALM fired at some point — reference dropped below ~0.4V.");
-        Serial.println("      Check the excitation/AVDD supply and REFMUX wiring.");
+        Serial.println("      Check the +5VA rail and the REF_P/REF_N (AIN0/AIN1) traces.");
     }
     if (statusOr & 0x20) {
         Serial.println("WARN: EXTCLK fired at some point — ADC believed it was on an external");

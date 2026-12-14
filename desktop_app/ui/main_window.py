@@ -1,583 +1,497 @@
-"""
-Main application window. QMainWindow with tab widget.
-Tabs: Live | Calibration | Results | Settings
-Status bar shows: connection state | sample count | dropped packets | SPS.
-"""
-import struct
-from PyQt6.QtWidgets import (
-    QFrame,
-    QHBoxLayout,
-    QLabel,
-    QMainWindow,
-    QStatusBar,
-    QTabWidget,
-    QToolBar,
-    QVBoxLayout,
-    QWidget,
-)
-from PyQt6.QtCore import QTimer
-from core.analysis import run_full_analysis
-from core.comms import CommsThread, parse_data_payload
-from core.config_shared import (
-    PKT_DATA,
-    PKT_STATUS,
-    PKT_THERMAL,
-    PKT_THERMAL_LEN,
-    CMD_TARE,
-    CMD_ARM,
-    CMD_FIRE,
-    CMD_DISARM,
-    CMD_GET_CALIB,
-    STATE_IDLE,
-    STATE_ARMED,
-    STATE_FIRING,
-    STATE_COOLDOWN,
-    STATE_FAULT,
-    CONT_UNKNOWN,
-    CONT_GOOD,
-    CONT_OPEN,
-    CONT_SHORT,
-    PKT_DATA_CH_LOADCELL,
-    PKT_DATA_CH_STRAIN,
-    state_label,
-    continuity_label,
-)
-from core.data_buffer import DataBuffer
-from ui.connect_panel import ConnectPanel
-from ui.live_plot import LivePlotWidget
-from ui.arm_panel import ArmPanel
-from ui.calibration_panel import CalibrationPanel
-from ui.results_panel import ResultsPanel
+# Main window: dark sidebar, a stage whose ground colour follows the stand state, and five
+# pages (Stand, Arm & Fire, Results, Calibration, Settings). The LinkWorker runs on its own
+# thread; everything reaches the widgets through queued Qt signals (CLAUDE.md rule).
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+from PyQt6.QtCore import QThread, QTimer, QUrl, QVariantAnimation, Qt, pyqtSignal
+from PyQt6.QtGui import QColor, QDesktopServices, QKeySequence, QPainter, QShortcut
+from PyQt6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QMainWindow, QMessageBox,
+                             QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
+
+from core.captures import CaptureStore, save_log
+from core.link.worker import LinkWorker
+from core.protocol_v3 import defs
+from core.protocol_v3.fields import file_name
+from core.stand_view import TINT, TONE, StandView
+from . import theme
+from .pages.arm_fire import ArmFirePage
+from .pages.calibration import CalibrationPage
+from .pages.results import ResultsPage
+from .pages.settings import Settings, SettingsPage
+from .pages.stand import StandPage
+from .widgets import Pill, label
+
+S = defs.State
+PAGES = [("stand", "Stand", "Live status from the stand, refreshed every second"),
+         ("arm", "Arm && Fire", "The stand runs the countdown. Any failed check aborts it by itself."),
+         ("results", "Results", "Captures from the stand, analysed and saved on this laptop"),
+         ("calibration", "Calibration", "Turns load-cell counts into newtons, saved on the stand"),
+         ("settings", "Settings", "Stored on this laptop")]
+LIVE = (S.ARMED, S.COUNTDOWN, S.WARNING, S.FIRING)
+
+
+class Stage(QWidget):
+    # Paints the ground colour itself, so fading it never restyles the widgets on top.
+    def __init__(self) -> None:
+        super().__init__()
+        self.color = QColor(theme.GROUND)
+
+    def paintEvent(self, _event) -> None:
+        QPainter(self).fillRect(self.rect(), self.color)
 
 
 class MainWindow(QMainWindow):
-    """Main application window."""
+    sigConnect = pyqtSignal(str, object)
+    sigDisconnect = pyqtSignal()
+    sigCommand = pyqtSignal(str, object)
+    # kind, number, size, crc32. size and crc32 are Python ints (object): a PyQt int is a signed
+    # 32-bit C int, so a CRC-32 at or above 0x80000000 went negative, never verified, and was
+    # downloaded again forever.
+    sigFetch = pyqtSignal(int, int, object, object)
+    sigAutoDownload = pyqtSignal(bool)
 
-    def __init__(self):
+    def __init__(self, start_link: bool = True) -> None:
         super().__init__()
         self.setWindowTitle("ARROW Motor Test Stand")
-        self.setGeometry(100, 100, 1200, 800)
-        self.setObjectName("mainWindow")
+        self.resize(1440, 900)
+        self.settings = Settings()
+        self.view = StandView()
+        self.store = CaptureStore(Path(self.settings.get("folder")))
+        self.saved: set[tuple[int, int]] = set()
+        self._listing: list[dict] = []
+        self._ready: dict[int, dict[int, dict]] = {}
+        self._want_latest = False
+        self._want_csv: int | None = None        # the session whose log the next listing should fetch
+        self._crc_retries: dict[tuple[int, int], int] = {}
+        self._beeped = -1
+        self._sim = None
 
-        self.data_buffer = DataBuffer()
-        self.calibration = {'offset': 0, 'scale': 1.0}
-        self.comms_thread = None
+        central = QWidget()
+        lay = QHBoxLayout(central)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        lay.addWidget(self._sidebar())
+        self.stage = Stage()
+        lay.addWidget(self.stage, 1)
+        self.setCentralWidget(central)
+        self._build_stage()
+        self._tint = QVariantAnimation(self)
+        self._tint.setDuration(600)
+        self._tint.valueChanged.connect(self._paint_tint)
 
-        # Cached state from incoming packets — updated by packets, read by timer
-        self._connected = False
-        self._latest_state = STATE_IDLE
-        self._prev_state = STATE_IDLE
-        self._latest_continuity = CONT_UNKNOWN
-        self._latest_battery_mv = 0
-        self._latest_arm_remaining_s = 0
-        self._latest_packet_loss_pct = 0
+        self.worker = LinkWorker()
+        self.thread_ = QThread(self)
+        self.worker.moveToThread(self.thread_)
+        self.thread_.started.connect(self.worker.start)
+        self._wire_worker()
+        if start_link:
+            self.thread_.start()
+            if self.settings.get("auto_connect") and self.settings.key():
+                QTimer.singleShot(300, self.connect_stand)
+        for keyseq in (Qt.Key.Key_Escape, Qt.Key.Key_Space):
+            sc = QShortcut(QKeySequence(keyseq), self)
+            sc.setContext(Qt.ShortcutContext.ApplicationShortcut)
+            sc.activated.connect(self._hotkey_abort)
+        self._refresh_timer = QTimer(self)
+        self._refresh_timer.timeout.connect(self.refresh)
+        self._refresh_timer.start(200)
+        self.go("stand")
 
-        # Central widget
-        central_widget = QWidget()
-        central_widget.setObjectName("mainSurface")
-        self.setCentralWidget(central_widget)
-        layout = QVBoxLayout(central_widget)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(12)
+    # -- layout ------------------------------------------------------------------
 
-        # Header card
-        header_card = QFrame()
-        header_card.setObjectName("headerCard")
-        header_layout = QHBoxLayout(header_card)
-        header_layout.setContentsMargins(18, 14, 18, 14)
-        header_layout.setSpacing(16)
+    def _sidebar(self) -> QFrame:
+        side = QFrame()
+        side.setObjectName("sidebar")
+        side.setFixedWidth(232)
+        lay = QVBoxLayout(side)
+        lay.setContentsMargins(14, 22, 14, 18)
+        lay.setSpacing(4)
+        brand = QHBoxLayout()
+        arrow = label("➚", "")
+        arrow.setStyleSheet(f"color:{theme.BLUE_LINE}; font-size:20pt;")
+        col = QVBoxLayout()
+        col.setSpacing(0)
+        col.addWidget(label("ARROW", "brand"))
+        col.addWidget(label("Motor test stand", "brandSub"))
+        brand.addWidget(arrow)
+        brand.addLayout(col, 1)
+        lay.addLayout(brand)
+        lay.addSpacing(18)
+        self.nav: dict[str, QPushButton] = {}
+        icons = {"stand": "◔", "arm": "▲", "results": "∿", "calibration": "⚖", "settings": "⚙"}
+        for key, name, _ in PAGES:
+            b = QPushButton(f"{icons[key]}   {name}")
+            b.setObjectName("nav")
+            b.setCheckable(True)
+            b.clicked.connect(lambda _=False, k=key: self.go(k))
+            lay.addWidget(b)
+            self.nav[key] = b
+        lay.addStretch(1)
+        box = QFrame()
+        box.setObjectName("standBox")
+        bl = QVBoxLayout(box)
+        bl.setContentsMargins(14, 12, 14, 12)
+        self.side_status = label("Not connected", "brandSub")
+        self.side_name = label("ARROW-Stand", "")
+        self.side_addr = label(self.settings.get("address"), "brandSub")
+        self.side_btn = QPushButton("Connect")
+        self.side_btn.clicked.connect(self._toggle_connection)
+        for w in (self.side_status, self.side_name, self.side_addr, self.side_btn):
+            bl.addWidget(w)
+        lay.addWidget(box)
+        return side
 
-        title_stack = QVBoxLayout()
-        title_stack.setSpacing(2)
-        title_label = QLabel("ARROW Motor Test Stand")
-        title_label.setObjectName("titleLabel")
-        subtitle_label = QLabel("Live monitoring, safe ignition control, and post-test review")
-        subtitle_label.setObjectName("subtitleLabel")
-        title_stack.addWidget(title_label)
-        title_stack.addWidget(subtitle_label)
-        header_layout.addLayout(title_stack)
-        header_layout.addStretch()
+    def _build_stage(self) -> None:
+        lay = QVBoxLayout(self.stage)
+        lay.setContentsMargins(28, 22, 28, 0)
+        lay.setSpacing(18)
+        head = QHBoxLayout()
+        titles = QVBoxLayout()
+        self.title = label("", "h1")
+        self.subtitle = label("", "muted")
+        titles.addWidget(self.title)
+        titles.addWidget(self.subtitle)
+        head.addLayout(titles, 1)
+        self.pill_link, self.pill_role, self.pill_state = Pill(), Pill(), Pill()
+        for p in (self.pill_link, self.pill_role, self.pill_state):
+            head.addWidget(p, 0, Qt.AlignmentFlag.AlignBottom)
+        lay.addLayout(head)
+        self.stack = QStackedWidget()
+        lay.addWidget(self.stack, 1)
+        self.page_stand = StandPage()
+        self.page_arm = ArmFirePage()
+        self.page_results = ResultsPage()
+        self.page_cal = CalibrationPage()
+        self.page_settings = SettingsPage(self.settings)
+        self.pages = {"stand": self.page_stand, "arm": self.page_arm, "results": self.page_results,
+                      "calibration": self.page_cal, "settings": self.page_settings}
+        for key, _, _ in PAGES:
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.Shape.NoFrame)
+            holder = QWidget()
+            hl = QVBoxLayout(holder)
+            hl.setContentsMargins(0, 0, 4, 28)
+            hl.addWidget(self.pages[key])
+            scroll.setWidget(holder)
+            self.stack.addWidget(scroll)
+        for page in self.pages.values():
+            page.command.connect(self._route_command)
+            if hasattr(page, "navigate"):
+                page.navigate.connect(self.go)
+        self.page_results.fetch.connect(self.sigFetch)
+        self.page_results.download_latest.connect(self._download_latest)
+        self.page_results.open_folder.connect(self._open_folder)
+        self.page_settings.connect_requested.connect(self.connect_stand)
+        self.page_settings.disconnect_requested.connect(self.sigDisconnect)
+        self.page_settings.simulator_requested.connect(self._start_simulator)
+        self.page_settings.changed.connect(self._setting_changed)
+        self.page_stand.unit = self.settings.get("units")
+        self.page_arm.fire_btn.hold_ms = self.settings.get("hold_ms")
 
-        chip_column = QVBoxLayout()
-        chip_column.setSpacing(6)
-        chip_row = QHBoxLayout()
-        chip_row.setSpacing(8)
-        self.connection_chip = QLabel("Disconnected")
-        self.connection_chip.setObjectName("statusChipDisconnected")
-        self.samples_chip = QLabel("Samples: 0")
-        self.samples_chip.setObjectName("statusChipMuted")
-        chip_row.addWidget(self.connection_chip)
-        chip_row.addWidget(self.samples_chip)
-        chip_column.addLayout(chip_row)
+    def go(self, key: str) -> None:
+        idx = [p[0] for p in PAGES].index(key)
+        self.stack.setCurrentIndex(idx)
+        for k, b in self.nav.items():
+            b.setChecked(k == key)
+        self.title.setText(PAGES[idx][1].replace("&&", "&"))
+        self.subtitle.setText(PAGES[idx][2])
+        self.refresh()
 
-        self.arm_state_chip = QLabel("State: IDLE")
-        self.arm_state_chip.setObjectName("statusChipMuted")
-        chip_column.addWidget(self.arm_state_chip)
-        header_layout.addLayout(chip_column)
-        layout.addWidget(header_card)
+    # -- link --------------------------------------------------------------------
 
-        # Tabs
-        self.tabs = QTabWidget()
-        self.tabs.setDocumentMode(True)
-        layout.addWidget(self.tabs)
+    def _wire_worker(self) -> None:
+        w, v = self.worker, self.view
+        self.sigConnect.connect(w.connect_to)
+        self.sigDisconnect.connect(w.disconnect_from)
+        self.sigCommand.connect(w.command)
+        self.sigFetch.connect(w.fetch_file)
+        self.sigAutoDownload.connect(w.set_auto_download)
+        w.linkChanged.connect(lambda up, why: v.on_link(up, why))
+        w.hello.connect(v.on_hello)
+        w.status.connect(v.on_status)
+        w.standEvent.connect(v.on_event)
+        w.initStep.connect(v.on_init_step)
+        w.ack.connect(v.on_ack)
+        w.roleChanged.connect(v.on_role)
+        w.quietChanged.connect(v.on_quiet)
+        w.fileInfo.connect(self._on_file_info)
+        w.transferProgress.connect(self._on_progress)
+        w.transferDone.connect(self._on_transfer_done)
+        w.transferFailed.connect(self._on_transfer_failed)
+        self.sigAutoDownload.emit(bool(self.settings.get("auto_download")))
 
-        self.live_plot = LivePlotWidget(self.data_buffer)
-        self.arm_panel = ArmPanel()
-        self.calibration_panel = CalibrationPanel()
-        self.results_panel = ResultsPanel()
+    def connect_stand(self) -> None:
+        key = self.settings.key()
+        if key is None:
+            self.go("settings")
+            QMessageBox.information(self, "Control key needed",
+                                    "Enter the stand's control passphrase in Settings first. Without it "
+                                    "the app can watch the stand but not control it.")
+        self.side_addr.setText(self.settings.get("address"))
+        self.sigConnect.emit(self.settings.get("address"), key)
 
-        self.tabs.addTab(self.live_plot, "Live Test")
-        self.tabs.addTab(self.arm_panel, "Arm/Fire")
-        self.tabs.addTab(self.calibration_panel, "Calibration")
-        self.tabs.addTab(self.results_panel, "Results")
-
-        # Toolbar
-        self.connect_panel = ConnectPanel()
-        self.connect_toolbar = QToolBar("Connection")
-        self.connect_toolbar.setObjectName("connectionToolbar")
-        self.connect_toolbar.setMovable(False)
-        self.connect_toolbar.addWidget(self.connect_panel)
-        self.addToolBar(self.connect_toolbar)
-
-        # Status bar
-        self.statusbar = QStatusBar()
-        self.setStatusBar(self.statusbar)
-        self.status_label = QLabel("Disconnected")
-        self.status_label.setObjectName("statusBarText")
-        self.statusbar.addWidget(self.status_label)
-        self.samples_label = QLabel("Samples: 0")
-        self.samples_label.setObjectName("statusBarTextMuted")
-        self.statusbar.addPermanentWidget(self.samples_label)
-
-        self._apply_modern_theme()
-
-        # Signals
-        self.connect_panel.connect_requested.connect(self._on_connect_requested)
-        self.connect_panel.disconnect_requested.connect(self._on_disconnect_requested)
-        self.arm_panel.arm_requested.connect(self._on_arm_requested)
-        self.arm_panel.fire_requested.connect(self._on_fire_requested)
-        self.arm_panel.disarm_requested.connect(self._on_disarm_requested)
-        self.calibration_panel.tare_requested.connect(self._on_tare_requested)
-
-        # GUI refresh timer — all label updates happen here, not in packet handler
-        self.update_timer = QTimer()
-        self.update_timer.timeout.connect(self._on_update_timer)
-        self.update_timer.start(33)  # ~30 Hz
-
-    def _apply_modern_theme(self) -> None:
-        """Apply industrial dark theme."""
-        self.setStyleSheet(
-            """
-            #mainWindow {
-                background: #0c1118;
-                color: #e5eef8;
-                font-family: 'Segoe UI', sans-serif;
-                font-size: 10.5pt;
-            }
-            QToolBar#connectionToolbar {
-                background: #101720;
-                border: none;
-                padding: 6px 10px;
-                spacing: 8px;
-            }
-            QFrame#headerCard {
-                background: #111a24;
-                border: 1px solid #243244;
-                border-radius: 14px;
-            }
-            QLabel#titleLabel {
-                color: #f4f7fb;
-                font-size: 19px;
-                font-weight: 700;
-            }
-            QLabel#subtitleLabel {
-                color: #93a7bd;
-                font-size: 10pt;
-            }
-            QLabel#statusChipMuted,
-            QLabel#statusChipDisconnected,
-            QLabel#statusChipConnected,
-            QLabel#statusChipWarning,
-            QLabel#statusChipArmed,
-            QLabel#connectStatusDisconnected,
-            QLabel#connectStatusConnected,
-            QLabel#armStateChipIdle,
-            QLabel#armStateChipArmed,
-            QLabel#armStateChipFiring,
-            QLabel#armStateChipCooldown,
-            QLabel#armStateChipFault,
-            QLabel#armContinuityChipUnknown,
-            QLabel#armContinuityChipGood,
-            QLabel#armContinuityChipOpen,
-            QLabel#armContinuityChipShort,
-            QLabel#armMetaChip,
-            QLabel#armStatusLabel,
-            QLabel#panelHelpText,
-            QLabel#panelStatusText,
-            QLabel#liveForceLabel,
-            QLabel#resultsTitle,
-            QLabel#resultsValue {
-                padding: 7px 12px;
-                border-radius: 999px;
-                font-size: 9.5pt;
-                font-weight: 600;
-            }
-            QLabel#connectStatusDisconnected,
-            QLabel#armContinuityChipUnknown {
-                background: #242c36;
-                color: #c7d4e3;
-                border: 1px solid #324252;
-            }
-            QLabel#connectStatusConnected,
-            QLabel#armStateChipIdle,
-            QLabel#armContinuityChipGood {
-                background: #13251f;
-                color: #a7f3d0;
-                border: 1px solid #1f5c45;
-            }
-            QLabel#armStateChipArmed,
-            QLabel#armStateChipCooldown,
-            QLabel#armMetaChip {
-                background: #2a1f10;
-                color: #ffd28a;
-                border: 1px solid #7d4d11;
-            }
-            QLabel#armStateChipFiring,
-            QLabel#armStateChipFault,
-            QLabel#armContinuityChipShort {
-                background: #2a1820;
-                color: #ffb8c4;
-                border: 1px solid #4b2230;
-            }
-            QLabel#armContinuityChipOpen {
-                background: #2e220f;
-                color: #ffd79a;
-                border: 1px solid #6d4e1b;
-            }
-            QLabel#armStatusLabel {
-                background: transparent;
-                color: #f4f7fb;
-                font-size: 14px;
-                padding: 0;
-            }
-            QLabel#panelHelpText {
-                background: transparent;
-                color: #93a7bd;
-                padding: 0;
-                font-size: 10pt;
-            }
-            QLabel#panelStatusText {
-                background: transparent;
-                color: #dbe7f3;
-                padding: 0;
-            }
-            QLabel#liveForceLabel,
-            QLabel#resultsTitle {
-                background: transparent;
-                color: #f4f7fb;
-                font-size: 16px;
-                font-weight: 700;
-                padding: 0;
-            }
-            QLabel#resultsValue {
-                background: transparent;
-                color: #dbe7f3;
-                padding: 0;
-            }
-            QLabel#statusChipMuted {
-                background: #18212c;
-                color: #c7d4e3;
-                border: 1px solid #2a394a;
-            }
-            QLabel#statusChipDisconnected {
-                background: #2a1820;
-                color: #ffb8c4;
-                border: 1px solid #4b2230;
-            }
-            QLabel#statusChipConnected {
-                background: #13251f;
-                color: #a7f3d0;
-                border: 1px solid #1f5c45;
-            }
-            QLabel#statusChipWarning {
-                background: #2e220f;
-                color: #ffd79a;
-                border: 1px solid #6d4e1b;
-            }
-            QLabel#statusChipArmed {
-                background: #2b2010;
-                color: #ffd28a;
-                border: 1px solid #7d4d11;
-            }
-            QTabWidget::pane {
-                border: 1px solid #243244;
-                border-radius: 14px;
-                top: -1px;
-                background: #101720;
-            }
-            QTabBar::tab {
-                background: #16202b;
-                color: #9fb1c5;
-                padding: 10px 16px;
-                border-top-left-radius: 10px;
-                border-top-right-radius: 10px;
-                margin-right: 4px;
-                min-width: 110px;
-            }
-            QTabBar::tab:selected {
-                background: #101720;
-                color: #f4f7fb;
-                border: 1px solid #243244;
-                border-bottom-color: #101720;
-            }
-            QTabBar::tab:hover:!selected {
-                background: #1b2836;
-                color: #dbe7f3;
-            }
-            QStatusBar {
-                background: #101720;
-                border-top: 1px solid #243244;
-                color: #9fb1c5;
-            }
-            QLabel#statusBarText {
-                color: #f4f7fb;
-                font-weight: 600;
-            }
-            QLabel#statusBarTextMuted {
-                color: #9fb1c5;
-            }
-            QPushButton {
-                background: #243244;
-                color: #f4f7fb;
-                border: 1px solid #33475e;
-                border-radius: 10px;
-                padding: 8px 14px;
-            }
-            QPushButton:hover {
-                background: #2d4056;
-                border-color: #4d6782;
-            }
-            QPushButton:pressed {
-                background: #1c2836;
-            }
-            QGroupBox {
-                color: #dce6f2;
-                border: 1px solid #243244;
-                border-radius: 12px;
-                margin-top: 14px;
-                padding: 14px 12px 10px 12px;
-                font-weight: 600;
-            }
-            QGroupBox::title {
-                subcontrol-origin: margin;
-                subcontrol-position: top left;
-                padding: 0 6px;
-                left: 10px;
-            }
-            QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
-                background: #0d141c;
-                color: #f4f7fb;
-                border: 1px solid #33475e;
-                border-radius: 8px;
-                padding: 6px 10px;
-                min-height: 20px;
-            }
-            QComboBox::drop-down {
-                border: none;
-                width: 22px;
-            }
-            QProgressBar {
-                background: #18212c;
-                border: 1px solid #243244;
-                border-radius: 8px;
-                text-align: center;
-                color: #e5eef8;
-            }
-            QProgressBar::chunk {
-                background: #39c0ba;
-                border-radius: 8px;
-            }
-            QPushButton#armButton {
-                background: #2a6f62;
-                border-color: #3d8f80;
-            }
-            QPushButton#armButton:hover {
-                background: #328574;
-            }
-            QPushButton#fireButton {
-                background: #8d2632;
-                border-color: #b33c4b;
-            }
-            QPushButton#fireButton:hover {
-                background: #a93442;
-            }
-            QPushButton#disarmButton {
-                background: #39485b;
-                border-color: #55697f;
-            }
-            QPushButton#primaryPanelButton {
-                background: #2a6f62;
-                border-color: #3d8f80;
-            }
-            QPushButton#primaryPanelButton:hover {
-                background: #328574;
-            }
-            QPushButton#secondaryPanelButton {
-                background: #243244;
-                border-color: #33475e;
-            }
-            QFrame#thermalRow {
-                background: #111a24;
-                border: 1px solid #243244;
-                border-radius: 10px;
-            }
-            QLabel#thermalChip {
-                background: #18212c;
-                color: #c7d4e3;
-                border: 1px solid #2a394a;
-                border-radius: 999px;
-                padding: 5px 12px;
-                font-size: 9.5pt;
-                font-weight: 600;
-            }
-            """
-        )
-
-    def _on_connect_requested(self, port: str, baud: int) -> None:
-        if self.comms_thread and self.comms_thread.isRunning():
-            self.comms_thread.stop()
-
-        self.comms_thread = CommsThread(port, baud)
-        self.comms_thread.connection_changed.connect(self._on_connection_changed)
-        self.comms_thread.packet_received.connect(self._on_packet_received)
-        self.comms_thread.start()
-
-    def _on_disconnect_requested(self) -> None:
-        if self.comms_thread:
-            self.comms_thread.stop()
-            self.comms_thread = None
-
-    def _on_connection_changed(self, connected: bool) -> None:
-        """Store connection state; drive connect_panel and arm_panel immediately."""
-        self._connected = connected
-        if connected:
-            self.connect_panel.set_connected(self.connect_panel._pending_address)
-            # Request calibration immediately — generates initial TCP activity so the
-            # ESP32 activity-timeout doesn't fire before the Teensy starts sending data
-            if self.comms_thread:
-                self.comms_thread.send_command(CMD_GET_CALIB, b'')
+    def _toggle_connection(self) -> None:
+        if self.view.link_up:
+            if self.view.state in LIVE:
+                return                                   # never walk away from a live stand
+            self.sigDisconnect.emit()
         else:
-            self.connect_panel.set_disconnected()
-        self.arm_panel.update_status(
-            self._latest_state, self._latest_continuity, connected=connected
-        )
+            self.connect_stand()
 
-    def _on_packet_received(self, seq: int, pkt_type: int, payload: bytes) -> None:
-        """Store packet data only — do NOT update widgets here (would run at packet rate)."""
-        if pkt_type == PKT_DATA:
-            parsed = parse_data_payload(payload)
-            if parsed is None:
+    def _start_simulator(self) -> None:
+        from sim.stand_model import SimConfig, StandModel, wall_clock_ms
+        from sim.ws_server import SimServer
+        key = self.settings.key()
+        if key is None:
+            QMessageBox.information(self, "Simulator", "Save a control key first; the simulated stand "
+                                                       "uses the same one.")
+            return
+        if self._sim is None:
+            try:
+                self._sim = SimServer(lambda: StandModel(SimConfig(countdown_s=10, capture_s=6, postburn_s=8),
+                                                         key, wall_clock_ms), port=8765)
+            except OSError as exc:
+                QMessageBox.warning(self, "Simulator", str(exc))
                 return
-            ch = parsed['channel']
-            if ch == PKT_DATA_CH_LOADCELL:
-                # filtered = zero-corrected IIR counts; scale converts to N
-                force_n = parsed['filtered'] * self.calibration['scale']
-                self.data_buffer.append_thrust(parsed['timestamp_us'], force_n)
-            elif ch == PKT_DATA_CH_STRAIN:
-                # filtered already converted to Pa by firmware
-                self.data_buffer.append_pressure(parsed['timestamp_us'], parsed['filtered'])
-            self._latest_state = parsed['state']
+        self.settings.set("address", "127.0.0.1:8765")
+        self.page_settings.address.setText("127.0.0.1:8765")
+        self.connect_stand()
 
-        elif pkt_type == PKT_THERMAL:
-            if len(payload) == PKT_THERMAL_LEN:
-                obj, amb, therm = struct.unpack('<fff', payload)
-                self.data_buffer.update_thermal(obj, amb, therm)
-
-        elif pkt_type == PKT_STATUS:
-            if len(payload) != 7:
+    def _route_command(self, name: str, args: object) -> None:
+        if name == "open_saved":
+            try:
+                self._show_capture(self.store.open_folder(Path(args["folder"])))
+            except (OSError, ValueError) as exc:
+                QMessageBox.warning(self, "Open test", str(exc))
+            return
+        if name == "request_arm" and self.settings.get("weak_warn") and self.view.status \
+                and self.view.status["rssi_neg_dbm"] > 75:
+            ok = QMessageBox.question(self, "Weak link", "The link to the stand is weak. If it drops "
+                                      "while armed the stand aborts. Arm anyway?")
+            if ok != QMessageBox.StandardButton.Yes:
                 return
-            state, continuity, battery_mv, arm_remaining_s, packet_loss_pct = (
-                struct.unpack('<BBHHB', payload)
-            )
-            self._latest_state = state
-            self._latest_continuity = continuity
-            self._latest_battery_mv = battery_mv
-            self._latest_arm_remaining_s = arm_remaining_s
-            self._latest_packet_loss_pct = packet_loss_pct
-            self.arm_panel.update_status(state, continuity, connected=self._connected)
+        if name == "file_list":
+            self._listing = []
+        self.sigCommand.emit(name, args)
 
-    def _on_update_timer(self) -> None:
-        """30 Hz GUI refresh — all label updates happen here."""
-        self.live_plot.update_plot()
+    def _hotkey_abort(self) -> None:
+        if self.view.link_up and (self.view.state in LIVE or self.view.quiet):
+            self.sigCommand.emit("abort", {})
+            self.view.log("cmd", "ABORT sent", "Keyboard")
 
-        # Update header chips
-        state = self._latest_state
-        continuity = self._latest_continuity
+    # -- files -------------------------------------------------------------------
 
-        # Trigger analysis on FIRING → COOLDOWN transition (fire complete)
-        if self._prev_state == STATE_FIRING and state == STATE_COOLDOWN:
-            ts, fn = self.data_buffer.get_all()
-            if len(ts) > 0:
-                analysis = run_full_analysis(ts, fn)
-                self.results_panel.display_results(analysis, ts, fn)
-                self.tabs.setCurrentWidget(self.results_panel)
-        self._prev_state = state
+    def _on_file_info(self, d: dict) -> None:
+        if d["purpose"] == defs.FilePurpose.READY:
+            self._ready.setdefault(d["number"], {})[d["kind"]] = d
+            return
+        if d["index"] == 0:
+            self._listing = []
+        self._listing.append(d)
+        if d["index"] + 1 >= d["total"]:
+            self.page_results.set_listing(self._listing, self.saved)
+            if self._want_latest:
+                self._want_latest = False
+                self._fetch_latest_from(self._listing)
+            if self._want_csv is not None:
+                session, self._want_csv = self._want_csv, None
+                self._fetch_csv_from(self._listing, session)
 
-        if self._connected:
-            self.connection_chip.setText("Connected")
-            self.connection_chip.setObjectName("statusChipConnected")
-            self.status_label.setText(
-                f"{state_label(state)} | Arm {self._latest_arm_remaining_s}s "
-                f"| {self._latest_battery_mv}mV | Loss {self._latest_packet_loss_pct}%"
-            )
-            self.status_label.setObjectName("statusBarText")
+    def _download_latest(self) -> None:
+        # The latest fire only (never every file on the card): shown on the Results page as
+        # soon as its .bin and .json are in, or at once if they are already on this laptop.
+        self.page_results.show_waiting()
+        if self._ready:
+            n = max(self._ready)
+            self._get_fire(n, list(self._ready[n].values()))
         else:
-            self.connection_chip.setText("Disconnected")
-            self.connection_chip.setObjectName("statusChipDisconnected")
-            self.status_label.setText("Disconnected")
-            self.status_label.setObjectName("statusBarTextMuted")
+            self._want_latest = True
+            self._route_command("file_list", {})
 
-        # Arm state chip
-        chip_name_map = {
-            STATE_ARMED:    "statusChipArmed",
-            STATE_FIRING:   "statusChipWarning",
-            STATE_FAULT:    "statusChipWarning",
-        }
-        self.arm_state_chip.setObjectName(chip_name_map.get(state, "statusChipMuted"))
-        self.arm_state_chip.setText(
-            f"State: {state_label(state)} | {continuity_label(continuity)}"
-        )
+    def _fetch_latest_from(self, items: list[dict]) -> None:
+        bursts = [it for it in items if it["kind"] in (defs.FileKind.BURST_BIN, defs.FileKind.BURST_JSON)]
+        if not bursts:
+            self.page_results.show_no_capture()
+            self.view.log("warn", "No capture on the stand yet", "")
+            return
+        n = max(it["number"] for it in bursts)
+        self._get_fire(n, [it for it in bursts if it["number"] == n])
 
-        # Sample count
-        count = self.data_buffer.count
-        self.samples_chip.setText(f"Samples: {count}")
-        self.samples_label.setText(f"Samples: {count}")
+    def _get_fire(self, number: int, files: list[dict]) -> None:
+        bin_info = next((f for f in files if f["kind"] == defs.FileKind.BURST_BIN), None)
+        folder = self.store.find(number, bin_info["size"], bin_info["crc32"]) if bin_info else None
+        if folder is not None:
+            try:
+                cap = self.store.open_folder(folder, verified=True if bin_info["crc32"] else None)
+            except (OSError, ValueError):
+                cap = None                               # unreadable copy: download it again
+            if cap is not None:
+                self.saved.update({(defs.FileKind.BURST_BIN, number), (defs.FileKind.BURST_JSON, number)})
+                self._show_capture(cap)
+                self.view.log("ok", f"Capture BURST_{number:04d} is already on this laptop", str(folder))
+                self._fetch_session_csv(cap)
+                return
+        for f in files:
+            self.sigFetch.emit(f["kind"], f["number"], f["size"], f["crc32"])
 
-        # Refresh dynamic styles for chips that change objectName at runtime
-        for w in (self.connection_chip, self.arm_state_chip, self.status_label):
-            w.style().unpolish(w)
-            w.style().polish(w)
+    def _fetch_session_csv(self, cap) -> None:
+        # "Also download the session log": only the log of this fire's session, into its folder.
+        session = cap.meta.get("session")
+        if not self.settings.get("csv_too") or session is None:
+            return
+        if (cap.folder / file_name(defs.FileKind.SESSION_CSV, session)).exists():
+            return
+        self.store.expect_session_csv(session, cap.folder)
+        if any(it["kind"] == defs.FileKind.SESSION_CSV and it["number"] == session for it in self._listing):
+            self._fetch_csv_from(self._listing, session)
+        else:
+            self._want_csv = session
+            self._route_command("file_list", {})
 
-    def _on_arm_requested(self, window_s: int) -> None:
-        if self.comms_thread:
-            payload = struct.pack('<H', window_s)
-            self.comms_thread.send_command(CMD_ARM, payload)
+    def _fetch_csv_from(self, items: list[dict], session: int) -> None:
+        for it in items:
+            if it["kind"] == defs.FileKind.SESSION_CSV and it["number"] == session:
+                self.sigFetch.emit(it["kind"], it["number"], it["size"], it["crc32"])
+                return
+        self.view.log("warn", f"{file_name(defs.FileKind.SESSION_CSV, session)} is not on the stand", "")
 
-    def _on_fire_requested(self, pulse_ms: int) -> None:
-        if self.comms_thread:
-            payload = struct.pack('<H', pulse_ms)
-            self.comms_thread.send_command(CMD_FIRE, payload)
+    def _on_progress(self, kind: int, number: int, progress: float) -> None:
+        self.view.transfer = (kind, number, progress)
+        self.page_results.set_transfer(kind, number, progress)
 
-    def _on_disarm_requested(self) -> None:
-        if self.comms_thread:
-            self.comms_thread.send_command(CMD_DISARM, b'')
+    def _on_transfer_failed(self, kind: int, number: int, why: str) -> None:
+        self.view.transfer = None
+        self.page_results.transfer_failed(kind, number, why)
+        self.view.log("bad", "Download stopped", why)
 
-    def _on_tare_requested(self) -> None:
-        if self.comms_thread:
-            self.comms_thread.send_command(CMD_TARE, b'')
+    def _on_transfer_done(self, d: dict) -> None:
+        self.view.transfer = None
+        key = (d["kind"], d["number"])
+        self.saved.add(key)
+        if d["verified"] is False:
+            # One more try, then keep it marked unverified: a file that is damaged on the card
+            # fails every time, and an endless retry keeps the stand busy (ARM waits for it).
+            if self._crc_retries.get(key, 0) < 1:
+                self._crc_retries[key] = self._crc_retries.get(key, 0) + 1
+                self.view.log("bad", "Capture failed its CRC check", "Downloading it again")
+                self.saved.discard(key)
+                self.sigFetch.emit(d["kind"], d["number"], len(d["data"]), d["crc32"])
+                return
+            self.view.log("bad", f"{file_name(*key)} failed its CRC check twice",
+                          "Kept, marked unverified: the copy on the card may be damaged")
+        self._crc_retries.pop(key, None)
+        cap = self.store.add_file(d["kind"], d["number"], d["data"], d["verified"])
+        if cap is None:
+            return
+        self._show_capture(cap)
+        lines = [f"{a.time}  {a.title}  {a.detail}" for a in reversed(self.view.activity)]
+        save_log(cap.folder, lines)
+        self.view.log("ok", f"Capture BURST_{cap.number:04d} saved", str(cap.folder))
+        self._fetch_session_csv(cap)
+        if self.settings.get("auto_open"):
+            self.go("results")
+
+    def _show_capture(self, cap) -> None:
+        self.view.last_capture = (cap.number, cap.verified)
+        self.view.verified_until = time.time() + 8 if cap.verified else 0
+        self.page_results.show_capture(cap)
+
+    def _open_folder(self, folder) -> None:
+        target = folder or self.store.root
+        Path(target).mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(target)))
+
+    def _setting_changed(self, key: str, value) -> None:
+        if key == "auto_download":
+            self.sigAutoDownload.emit(bool(value))
+        elif key == "units":
+            self.page_stand.unit = value
+        elif key == "hold_ms":
+            self.page_arm.fire_btn.hold_ms = int(value)
+        elif key == "folder":
+            self.store.root = Path(value)
+        elif key == "control_key" and self.view.link_up:
+            self.connect_stand()
+
+    # -- refresh -------------------------------------------------------------------
+
+    def refresh(self) -> None:
+        v = self.view
+        current = [p[0] for p in PAGES][self.stack.currentIndex()]
+        self.pages[current].refresh(v) if hasattr(self.pages[current], "refresh") else None
+        if current != "arm" and (v.state in LIVE or v.quiet):
+            self.page_arm.refresh(v)                     # keep the hold button state current
+        self._header(v)
+        self._side(v)
+        self._apply_tint(v)
+        self._countdown_beep(v)
+
+    def _header(self, v: StandView) -> None:
+        if v.quiet:
+            self.pill_link.set("Radio silent, as expected", "#434A55", theme.SOFT, "#8795A5")
+        elif v.link_up:
+            rssi = (v.status or {}).get("rssi_neg_dbm", 0)
+            rtt = f" · ≤{v.rtt_ms} ms" if v.rtt_ms and v.rtt_ms < 5000 else ""
+            bg, fg, dot = TONE["warn" if rssi > 75 else "ok"]
+            self.pill_link.set(f"Link {'weak' if rssi > 75 else 'good'} · −{rssi} dBm{rtt}", bg, fg, dot)
+        else:
+            self.pill_link.set(f"No link · {v.link_reason}", *TONE["off"])
+        self.pill_role.setVisible(v.link_up)
+        if v.controller:
+            self.pill_role.set("You are in control", *TONE["info"][:2])
+        else:
+            self.pill_role.set("Watching only", *TONE["off"][:2])
+        name, _ = v.state_text()
+        tone = {"IDLE": "ok", "FAULT": "bad", "WARNING": "bad", "FIRING": "bad", "ARMED": "warn",
+                "COUNTDOWN": "warn", "POSTBURN": "info", "STARTING": "info"}.get(name, "off")
+        bg, fg, dot = TONE[tone]
+        self.pill_state.set(f"{name} · SAFE" if name == "IDLE" else name, bg, fg, dot)
+
+    def _side(self, v: StandView) -> None:
+        self.side_status.setText("Connected to" if v.link_up else "Not connected")
+        live = v.link_up and (v.state in LIVE or v.quiet)
+        self.side_btn.setText("Disconnect" if v.link_up else "Connect")
+        self.side_btn.setEnabled(not live)
+        self.side_btn.setToolTip("Disconnect is locked while the stand is armed" if live else "")
+
+    def _apply_tint(self, v: StandView) -> None:
+        target = QColor(TINT[v.tint_key()] if self.settings.get("tint") else theme.GROUND)
+        end = self._tint.endValue()
+        if end is not None and QColor(end) == target:
+            return
+        self._tint.stop()
+        self._tint.setStartValue(QColor(self.stage.color))
+        self._tint.setEndValue(target)
+        self._tint.start()
+
+    def _paint_tint(self, color) -> None:
+        self.stage.color = QColor(color)
+        self.stage.update()
+
+    def _countdown_beep(self, v: StandView) -> None:
+        if not self.settings.get("sounds") or v.state not in (S.COUNTDOWN, S.WARNING):
+            self._beeped = -1
+            return
+        sec = int(v.remaining_s())
+        if sec <= 5 and sec != self._beeped:
+            self._beeped = sec
+            QApplication.beep()
 
     def closeEvent(self, event) -> None:
-        if self.comms_thread:
-            self.comms_thread.stop()
-        self.update_timer.stop()
-        event.accept()
+        if self.view.link_up and (self.view.state in LIVE or self.view.quiet):
+            ok = QMessageBox.question(self, "The stand is live",
+                                      "Closing the app drops the link, and an armed stand aborts when the "
+                                      "link is lost. Close anyway?")
+            if ok != QMessageBox.StandardButton.Yes:
+                event.ignore()
+                return
+        self.sigDisconnect.emit()
+        self.thread_.quit()
+        self.thread_.wait(2000)
+        if self._sim is not None:
+            self._sim.close()
+        super().closeEvent(event)

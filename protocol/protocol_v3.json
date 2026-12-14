@@ -1,0 +1,102 @@
+{
+  "constants": {
+    "VERSION": 3,
+    "SYNC0": 170,
+    "SYNC1": 85,
+    "HEADER_LEN": 8,
+    "CRC_LEN": 4,
+    "MAX_PAYLOAD": 1024,
+    "NONCE_LEN": 16,
+    "MAC_LEN": 16,
+    "KDF_ITERATIONS": 20000,
+    "KDF_DKLEN": 32,
+    "HEARTBEAT_MS": 200,
+    "LINK_TIMEOUT_MS": 1500,
+    "ACK_TIMEOUT_MS": 300,
+    "ACK_RETRIES": 3,
+    "STATUS_HZ": 1,
+    "ARM_NONCE_TTL_MS": 10000,
+    "MAX_CLIENTS": 3,
+    "QUIET_MAX_MS": 20000,
+    "QUIET_RESUME_GRACE_MS": 5000,
+    "FILE_CHUNK_MAX": 1015,
+    "FILE_WINDOW": 8,
+    "PRETRIGGER_MS": 2000
+  },
+  "strings": {
+    "KDF_SALT": "ARROW-psk-v3"
+  },
+  "enums": {
+    "State": {"IDLE": 0, "ARMED": 1, "COUNTDOWN": 2, "FIRING": 3, "POSTBURN": 4,
+              "WAIT_LINK": 5, "INIT": 6, "WARNING": 7, "FAULT": 255},
+    "StatusFlag": {"KEY_ON": 0, "SD_OK": 1, "ADC_OK": 2, "BURST_WRITING": 3, "YOU_ARE_CONTROLLER": 4,
+                   "CONTROLLER_PRESENT": 5, "TRANSFER_ACTIVE": 6, "FAULT": 7, "PYRO_LOW_WARN": 8,
+                   "QUIET": 9, "BATTERY_LOW": 10, "READY_TO_ARM": 11},
+    "AckResult": {"OK": 0, "REJECTED": 1, "BAD_AUTH": 2, "BAD_STATE": 3, "NOT_CONTROLLER": 4,
+                  "BAD_NONCE": 5, "BAD_LENGTH": 6, "BUSY": 7, "FAULT": 8},
+    "Reason": {"NONE": 0, "KEY_OFF": 1, "PYRO_LOW": 2, "LINK_LOST": 3, "WINDOW_EXPIRED": 4, "BUTTON": 5,
+               "CLIENT_ABORT": 6, "ADC_FAULT": 7, "NONCE_EXPIRED": 8, "TRANSFER_ACTIVE": 9, "SELFTEST_FAIL": 10,
+               "SD_FAIL": 11, "NO_CONTINUITY": 12, "CONTINUITY_LOST": 13, "INIT_FAIL": 14, "CUTOFF_TIMER": 15,
+               "NOT_READY": 16, "SERIAL_INPUT": 17},
+    "Event": {"ARMED": 1, "DISARMED": 2, "COUNTDOWN_START": 3, "WARNING": 4, "IGNITION": 5, "PULSE_END": 6,
+              "BURST_CLOSED": 7, "POSTBURN_END": 8, "ABORT": 9, "FAULT": 10, "KEY_ON": 11, "KEY_OFF": 12,
+              "CONTROLLER_CHANGED": 13, "QUIET_START": 14, "QUIET_END": 15, "INIT_DONE": 16,
+              "CONTINUITY_CHANGED": 17, "TRANSFER_DONE": 18},
+    "InitStep": {"SD": 1, "ADC_ID": 2, "SYOCAL": 3, "TARE": 4, "REGISTERS": 5, "ADC_RATE": 6, "SENSE": 7},
+    "InitResult": {"RUNNING": 0, "PASS": 1, "FAIL": 2, "INFO": 3},
+    "FileKind": {"BURST_BIN": 0, "BURST_JSON": 1, "SESSION_CSV": 2},
+    "FilePurpose": {"LISTING": 0, "READY": 1},
+    "ContState": {"UNKNOWN": 0, "GOOD": 1, "OPEN": 2, "SHORT": 3},
+    "NoncePurpose": {"CLAIM": 0, "ARM": 1},
+    "Role": {"SPECTATOR": 0, "CONTROLLER": 1}
+  },
+  "messages": [
+    {"name": "HELLO", "type": 1, "dir": "stand", "fields": [
+      ["proto", "u8"], ["fw_build", "u32"], ["mac", "bytes6"], ["client_id", "u8"], ["role", "u8"],
+      ["state", "u8"], ["sample_rate", "u32"], ["countdown_s", "u16"], ["warn_s", "u16"],
+      ["arm_window_s", "u16"], ["pulse_ms", "u16"], ["capture_s", "u16"], ["pretrigger_ms", "u16"],
+      ["postburn_s", "u16"], ["quiet_max_ms", "u16"], ["cal_offset", "i32"], ["cal_scale", "f32"],
+      ["max_clients", "u8"]]},
+    {"name": "STATUS", "type": 2, "dir": "stand", "fields": [
+      ["uptime_ms", "u32"], ["state", "u8"], ["flags", "u16"], ["state_remaining_ms", "u32"],
+      ["fault_reason", "u8"], ["last_abort_reason", "u8"], ["init_pass_mask", "u8"], ["init_fail_mask", "u8"],
+      ["lc_n", "u16"], ["lc_mean", "i32"], ["lc_min", "i32"], ["lc_max", "i32"],
+      ["tare_offset", "i32"], ["cal_scale", "f32"],
+      ["adc_sps", "u16"], ["drdy_miss", "u32"], ["pga_alm", "u32"], ["ref_alm", "u32"], ["adc_resets", "u16"],
+      ["sd_free_mb", "u32"], ["sd_write_errs", "u16"], ["ring_drops", "u32"], ["ring_depth", "u8"],
+      ["sd_max_stall_ms", "u16"], ["burst_number", "u16"],
+      ["pyro_bus_mv", "u16"], ["battery_mv", "u16"], ["cont_state", "u8"], ["cont1_mv", "u16"], ["cont2_mv", "u16"],
+      ["rssi_neg_dbm", "u8"], ["clients", "u8"], ["rx_crc_errs", "u16"], ["rx_seq_gaps", "u16"],
+      ["echo_client_ms", "u32"], ["heap_free", "u32"], ["heap_min", "u32"]]},
+    {"name": "EVENT", "type": 4, "dir": "stand", "fields": [["t_us", "u32"], ["code", "u8"], ["arg", "i32"]]},
+    {"name": "NONCE", "type": 5, "dir": "stand", "fields": [["purpose", "u8"], ["nonce", "bytes16"], ["expires_ms", "u16"]]},
+    {"name": "ACK", "type": 6, "dir": "stand", "fields": [
+      ["acked_seq", "u16"], ["acked_type", "u8"], ["result", "u8"], ["detail", "u8"]]},
+    {"name": "INIT_STEP", "type": 7, "dir": "stand", "fields": [
+      ["step", "u8"], ["result", "u8"], ["value", "i32"], ["value2", "i32"]]},
+    {"name": "FILE_INFO", "type": 8, "dir": "stand", "fields": [
+      ["kind", "u8"], ["number", "u16"], ["size", "u32"], ["crc32", "u32"], ["purpose", "u8"],
+      ["index", "u16"], ["total", "u16"]]},
+    {"name": "FILE_CHUNK", "type": 9, "dir": "stand", "fields": [
+      ["kind", "u8"], ["number", "u16"], ["offset", "u32"], ["n", "u16"]],
+      "tail": {"name": "data", "kind": "u8", "count_field": "n", "max": 1015}},
+    {"name": "HEARTBEAT", "type": 64, "dir": "client", "fields": [["client_ms", "u32"]]},
+    {"name": "CLAIM_REQUEST", "type": 65, "dir": "client", "fields": []},
+    {"name": "CLAIM", "type": 66, "dir": "client", "auth": "hmac", "fields": [["nonce", "bytes16"], ["mac", "bytes16"]]},
+    {"name": "RELEASE", "type": 67, "dir": "client", "fields": []},
+    {"name": "ARM_REQUEST", "type": 68, "dir": "client", "fields": []},
+    {"name": "ARM", "type": 69, "dir": "client", "auth": "hmac", "fields": [
+      ["nonce", "bytes16"], ["arm_window_s", "u16"], ["mac", "bytes16"]]},
+    {"name": "FIRE", "type": 70, "dir": "client", "auth": "hmac", "fields": [["nonce", "bytes16"], ["mac", "bytes16"]]},
+    {"name": "ABORT", "type": 71, "dir": "client", "auth": "echo", "fields": [["nonce", "bytes16"]]},
+    {"name": "TARE", "type": 72, "dir": "client", "fields": []},
+    {"name": "SET_CALIB", "type": 73, "dir": "client", "fields": [["offset", "i32"], ["scale", "f32"]]},
+    {"name": "GET_STATUS", "type": 74, "dir": "client", "fields": []},
+    {"name": "RETRY_INIT", "type": 75, "dir": "client", "fields": []},
+    {"name": "REBOOT", "type": 76, "dir": "client", "fields": []},
+    {"name": "FILE_LIST", "type": 77, "dir": "client", "fields": []},
+    {"name": "FILE_READ", "type": 78, "dir": "client", "fields": [
+      ["kind", "u8"], ["number", "u16"], ["offset", "u32"], ["len", "u16"]]},
+    {"name": "SET_TIME", "type": 79, "dir": "client", "fields": [["unix_s", "u32"], ["ms", "u16"]]}
+  ]
+}

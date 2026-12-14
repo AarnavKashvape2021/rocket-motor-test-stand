@@ -25,14 +25,18 @@
 #include <Arduino.h>
 #include <SPI.h>
 
-// -- Pins (mirror of config.h) ---------------------------------------------
-constexpr int8_t  PIN_SCK   = 5;
+// -- Pins (mirror of config.h, PCB rev A) ----------------------------------
+constexpr int8_t  PIN_SCK   = 18;
 constexpr int8_t  PIN_MISO  = 19;
-constexpr int8_t  PIN_MOSI  = 18;
-constexpr uint8_t PIN_CS    = 17;
-constexpr uint8_t PIN_START = 16;
-constexpr uint8_t PIN_RESET = 4;
-constexpr uint8_t PIN_DRDY  = 21;   // active LOW
+constexpr int8_t  PIN_MOSI  = 23;
+constexpr uint8_t PIN_CS    = 5;
+constexpr uint8_t PIN_START = 22;
+constexpr uint8_t PIN_RESET = 21;
+constexpr uint8_t PIN_DRDY  = 4;    // active LOW
+// MOSFET gates (mirror of config.h MOSFET_GATE_PIN / _2). Never fired here; driven LOW
+// in setup() so the ignition outputs never float while this sketch runs.
+constexpr uint8_t PIN_GATE1 = 25;
+constexpr uint8_t PIN_GATE2 = 26;
 
 // -- ADS1262 registers / commands (mirror of config.h) ---------------------
 constexpr uint8_t REG_INTERFACE = 0x02;
@@ -57,7 +61,7 @@ constexpr uint8_t STATUS_REF_ALM      = 0x10;
 constexpr uint8_t STATUS_PGA_ALM_MASK = 0x0E;  // PGAL | PGAH | PGAD
 
 // -- Signal chain constants (mirror of config.h) ---------------------------
-constexpr float ADS_VREF_V            = 5.22f;   // AVDD = excitation (ratiometric)
+constexpr float ADS_VREF_V            = 5.00f;   // +5VA on AIN0/AIN1 = excitation (ratiometric)
 constexpr int   ADS_PGA_GAIN          = 32;
 constexpr float LOADCELL_CAPACITY_KG  = 300.0f;
 constexpr float LOADCELL_SENS_MV_PER_V = 2.000f; // mV/V at rated capacity
@@ -119,13 +123,16 @@ void writeReg(uint8_t reg, uint8_t val) {
 }
 
 void configureADC() {
-    writeReg(REG_INTERFACE, 0x08);                       // STATUS byte, no CRC
+    writeReg(REG_INTERFACE, 0x04);                       // STATUS byte on, no checksum (Table 9-37;
+                                                         // 0x08 = TIMEOUT, status OFF -> data shifted)
     writeReg(REG_MODE0, 0x00);                           // no chop, no delay
     writeReg(REG_MODE1, 0x00);                           // sinc1 filter
     writeReg(REG_MODE2, (uint8_t)((GAIN_32 << 4) | DR_1200));
-    writeReg(REG_INPMUX, 0x01);                          // AIN0(+) / AIN1(-)
-    writeReg(REG_REFMUX, 0x24);                          // AVDD/AVSS ratiometric
-    writeReg(REG_IDACMUX, 0xFF);                         // excitation current sources off
+    writeReg(REG_INPMUX, 0x32);                          // AIN3(+) / AIN2(-): load cell J2, inverted
+                                                         // so thrust reads positive; keep in step
+                                                         // with LOADCELL_INVERTED in config.h
+    writeReg(REG_REFMUX, 0x09);                          // external ref AIN0/AIN1 (+5VA/GND)
+    writeReg(REG_IDACMUX, 0xBB);                         // IDACs to "no connection" (0xFF is reserved)
     writeReg(REG_IDACMAG, 0x00);
 }
 
@@ -155,6 +162,10 @@ bool readSample(int32_t& raw, uint8_t& status) {
 }
 
 void setup() {
+    // SAFETY: gates LOW before anything else.
+    pinMode(PIN_GATE1, OUTPUT); digitalWrite(PIN_GATE1, LOW);
+    pinMode(PIN_GATE2, OUTPUT); digitalWrite(PIN_GATE2, LOW);
+
     Serial.begin(115200);
     delay(200);
 
