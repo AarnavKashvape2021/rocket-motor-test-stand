@@ -3,8 +3,13 @@
 import sys
 from pathlib import Path
 
-from qt_env import ensure_qt_plugins
+import crash_log
 
+crash_log.install()                     # no console (the shortcut): errors go to ~/Documents/ARROW/app.log
+
+from qt_env import ensure_qt_dlls, ensure_qt_plugins  # noqa: E402
+
+ensure_qt_dlls()
 ensure_qt_plugins()
 
 from PyQt6.QtGui import QIcon  # noqa: E402

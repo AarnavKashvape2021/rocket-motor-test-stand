@@ -5,7 +5,7 @@
 #
 # Run it with the Python that has the app's packages (PyQt6, pyqtgraph, ...): the shortcut
 # uses that interpreter's pythonw.exe. Run it again after moving the repo or changing Python.
-# If the shortcut ever opens nothing, start `python main.py` in a terminal to see the error.
+# If the shortcut ever opens nothing, the error is in ~/Documents/ARROW/app.log (see crash_log.py).
 from __future__ import annotations
 
 import subprocess
