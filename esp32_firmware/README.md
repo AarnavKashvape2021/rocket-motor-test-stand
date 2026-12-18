@@ -2,8 +2,9 @@
 
 Standalone motor test stand firmware for an **ESP32 DevKit v1** (ESP32-WROOM-32)
 socketed on the **TEST STAND DAQ (ESP32) PCB rev A** (KiCad project
-`PCBs/test_stand_esp32`). One load cell, one SD card, two pyro channels behind an arm
-key, commanded over USB serial (the PCB has no button).
+[`hardware/test_stand_esp32`](../hardware/test_stand_esp32)). One load cell, one SD card,
+two pyro channels behind an arm key, operated over WiFi from the desktop app (the PCB has
+no button).
 
 - **ADC:** ADS1262, load cell on **AIN2 / AIN3** (read inverted, AIN3(+) / AIN2(−), so thrust is positive: `LOADCELL_INVERTED` in `config.h`), **PGA gain 32**,
   **4800 SPS through the sinc4 filter** (−3 dB at 1077 Hz), ratiometric to the **external
@@ -239,18 +240,24 @@ halt per second — most of the burn lost. The same hazard is why calibration an
 session counter (which do write internal flash, via NVS) are touched only during
 `setup()`, never while the ADC task is running.
 
-**3. Three tasks across two cores.**
+**3. The ADC alone on core 1, everything else on core 0.**
 
 | Core | Task | Prio | Role |
 |---|---|---|---|
-| 0 | `adcTask` | 21 | busy-polls DRDY, reads the ADS1262, packs frames |
-| 1 | `stateTask` | 5 | serial commands, arm/continuity sense, state machine, ignition timing, LEDs (2 ms tick) |
-| 1 | `sdTask` | 3 | drains the frame ring to the card; allowed to block |
-| 1 | `loop()` | 1 | 5 s serial heartbeat |
+| 1 | `adcTask` | 21 | busy-polls DRDY, reads the ADS1262, packs frames |
+| 0 | `stateTask` | 10 | StandCore, arm/continuity sense, ignition backup check, LEDs (2 ms tick) |
+| 0 | comms | 8 | WebSocket frames in and out through queues; never touches StandCore |
+| 0 | httpd | 6 | the WebSocket server |
+| 0 | `initTask` | 4 | the start-up checks, once a client takes control |
+| 0 | `sdTask` | 3 | drains the frame ring to the card; allowed to block |
+| 0 | `diagTask` | 1 | 5 s serial heartbeat |
 
-A 128 KB lock-free ring sits between `adcTask` and `sdTask` and absorbs ~6.8 s of SD
-stall at 4800 SPS (it was ~0.85 s at 38400). `stateTask` sits deliberately **above** `sdTask`: a card stall must never delay
-the fire pulse or an abort.
+An 8-frame (32 KB) lock-free ring sits between `adcTask` and `sdTask` and absorbs about
+1.5 s of SD stall at 4800 SPS; it was cut from 128 KB to leave heap for WiFi.
+`stateTask` sits deliberately **above** comms, httpd and `sdTask` (a `static_assert`
+holds the order): a card stall or a stuck socket must never delay the fire pulse or an
+abort. The whole layout is described in
+[`docs/architecture.md`](../docs/architecture.md#tasks-and-cores).
 
 ### Safety changes worth knowing about
 
@@ -369,7 +376,8 @@ measurements the app cannot.
 
 ## Not yet done
 
-- **Not yet run on PCB rev A.** The stand logic (StandCore) is host-tested against the
-  simulator scenario by scenario and by Monte Carlo fault injection; the ESP32 glue (WiFi,
-  tasks, SD, the GPTimer cutoff) only builds. The bench procedure above is the first run.
+- **Not yet signed off on PCB rev A.** The wireless firmware boots, runs its start-up
+  checks and streams on the board (December 2026), and the stand logic (StandCore) is
+  host-tested against the simulator scenario by scenario and by Monte Carlo fault
+  injection. The formal bench procedure above (B1 to B13, P1 to P5) has not been run yet.
 - The strain, pressure and NTC inputs are wired but not sampled.
