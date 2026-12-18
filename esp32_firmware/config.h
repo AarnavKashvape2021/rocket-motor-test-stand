@@ -7,7 +7,7 @@
 // This is the ONLY file where pin numbers should be defined.
 //
 // Board: DOIT ESP32 DEVKIT V1 (ESP32-WROOM-32, no PSRAM), socketed on the
-//        TEST STAND DAQ (ESP32) PCB rev A — KiCad project PCBs/test_stand_esp32.
+//        TEST STAND DAQ (ESP32) PCB rev A — KiCad project hardware/test_stand_esp32.
 // FQBN:  esp32:esp32:esp32doit-devkit-v1
 //
 // Every assignment below is taken from that schematic's netlist (net name in
