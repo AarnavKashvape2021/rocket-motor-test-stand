@@ -1,0 +1,14 @@
+{
+  "session": 5,
+  "sample_rate_sps": 38400,
+  "pga_gain": 32,
+  "vref_v": 5.2200,
+  "samples_per_frame": 1020,
+  "frame_bytes": 4096,
+  "tare_offset_counts": 0,
+  "scale_n_per_count": 2.140583274e-05,
+  "frames_written": 266,
+  "samples_written": 271320,
+  "first_frame_t_us": 268150829,
+  "write_errors": 0
+}
