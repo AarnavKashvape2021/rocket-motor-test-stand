@@ -15,7 +15,6 @@ other platforms should work but are untested):
 ```
 git clone https://github.com/AarnavKashvape2021/rocket-motor-test-stand.git
 cd rocket-motor-test-stand
-git checkout feat/wireless-link
 pip install -r desktop_app/requirements.txt
 python tools/stand_sim.py --fast
 ```

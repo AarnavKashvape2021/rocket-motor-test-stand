@@ -52,7 +52,6 @@ firmware has not yet fired a motor; the [bench procedure](BENCH_PROCEDURE.md) co
 ```
 git clone https://github.com/AarnavKashvape2021/rocket-motor-test-stand.git
 cd rocket-motor-test-stand
-git checkout feat/wireless-link
 pip install -r desktop_app/requirements.txt
 python tools/stand_sim.py --fast        # a simulated stand on 127.0.0.1:8765
 python desktop_app/main.py              # in a second terminal
@@ -96,8 +95,8 @@ the `.eng` file and the script that recovers it.
 
 ## Branches and history
 
-**`feat/wireless-link` is the current code** (open as PR #6). It contains everything
-above. The other branches are history:
+**`feat/wireless-link` is the default branch and the current code.** It contains
+everything above, and is open as PR #6 into the older `main`. The other branches are history:
 
 | Ref | What it holds |
 |---|---|
@@ -125,3 +124,16 @@ Rules every change keeps:
 - The protocol is changed only in `protocol/protocol_v3.json`, then regenerated, and the
   Python simulator and the C++ `StandCore` change together.
 - Units end to end: force in N, time in s, raw ADC in counts.
+
+## License
+
+Free to use, modify and share, including commercially, as long as you keep the credit:
+
+| What | License |
+|---|---|
+| Firmware, app, tools, tests, scripts and docs | [MIT](LICENSE) |
+| PCB and enclosure design files in [`hardware/`](hardware) | [CERN-OHL-P-2.0](hardware/LICENSE) |
+| Test data, plots and reports in [`data/`](data) (the scripts there are MIT) | [CC BY 4.0](data/LICENSE) |
+
+All three come with no warranty. Rocket motors and igniters can injure people: you are
+responsible for how you build, test and use anything from this repository.

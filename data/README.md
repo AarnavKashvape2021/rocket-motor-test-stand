@@ -30,3 +30,10 @@ Make a folder per test (`static_fire_3/`, ...) holding:
 
 CSV files are ignored by git (`*.csv` in `.gitignore`); keep the binary capture and
 regenerate CSVs from it.
+
+## License
+
+The test data, plots and reports in this folder are licensed under Creative Commons
+Attribution 4.0 International ([`LICENSE`](LICENSE), CC BY 4.0). If you use them, credit
+"ARROW Motor Test Stand" and link to this repository. The scripts are under the MIT
+licence in the [root `LICENSE`](../LICENSE).

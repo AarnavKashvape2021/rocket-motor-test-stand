@@ -28,3 +28,11 @@ repository.
 
 Before any of it goes near a motor, read [`SAFETY_GUIDE.md`](../SAFETY_GUIDE.md) and run
 the bench checks in [`BENCH_PROCEDURE.md`](../BENCH_PROCEDURE.md).
+
+## License
+
+The design files in this folder (KiCad project, BOM, drawings, renders, STL, 3MF, STEP and
+the FeatureScript) are licensed under the CERN Open Hardware Licence Version 2,
+Permissive ([`LICENSE`](LICENSE), CERN-OHL-P-2.0). You may use, modify, make and sell
+boards and enclosures from them; keep the copyright and licence notices. They are
+provided without any warranty.
