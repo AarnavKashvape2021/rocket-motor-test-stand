@@ -262,7 +262,7 @@
       "internal_id": "",
       "mfg": "",
       "mpn": "",
-      "sch_revision": ""
+      "sch_revision": "A"
     },
     "layer_pairs": [],
     "layer_presets": [],
@@ -545,12 +545,12 @@
         "name": "GND",
         "pcb_color": "rgba(0, 0, 0, 0.000)",
         "priority": 0,
-        "schematic_color": "rgba(0, 0, 0, 0.000)",
+        "schematic_color": "rgb(0, 0, 0)",
         "track_width": 0.35,
         "tuning_profile": "",
         "via_diameter": 0.6,
         "via_drill": 0.3,
-        "wire_width": 6
+        "wire_width": 8
       },
       {
         "bus_width": 12,
@@ -563,8 +563,44 @@
         "name": "HIGHCURRENT",
         "pcb_color": "rgba(0, 0, 0, 0.000)",
         "priority": 1,
-        "schematic_color": "rgba(0, 0, 0, 0.000)",
+        "schematic_color": "rgb(200, 0, 0)",
         "track_width": 0.9,
+        "tuning_profile": "",
+        "via_diameter": 0.6,
+        "via_drill": 0.3,
+        "wire_width": 10
+      },
+      {
+        "bus_width": 12,
+        "clearance": 0.15,
+        "diff_pair_gap": 0.25,
+        "diff_pair_width": 0.2,
+        "line_style": 0,
+        "microvia_diameter": 0.3,
+        "microvia_drill": 0.1,
+        "name": "PWR",
+        "pcb_color": "rgba(0, 0, 0, 0.000)",
+        "priority": 2,
+        "schematic_color": "rgb(200, 0, 120)",
+        "track_width": 0.45,
+        "tuning_profile": "",
+        "via_diameter": 0.6,
+        "via_drill": 0.3,
+        "wire_width": 8
+      },
+      {
+        "bus_width": 12,
+        "clearance": 0.15,
+        "diff_pair_gap": 0.25,
+        "diff_pair_width": 0.2,
+        "line_style": 0,
+        "microvia_diameter": 0.3,
+        "microvia_drill": 0.1,
+        "name": "SENSE",
+        "pcb_color": "rgba(0, 0, 0, 0.000)",
+        "priority": 4,
+        "schematic_color": "rgb(0, 90, 220)",
+        "track_width": 0.2,
         "tuning_profile": "",
         "via_diameter": 0.6,
         "via_drill": 0.3,
@@ -578,15 +614,15 @@
         "line_style": 0,
         "microvia_diameter": 0.3,
         "microvia_drill": 0.1,
-        "name": "PWR",
+        "name": "SW",
         "pcb_color": "rgba(0, 0, 0, 0.000)",
-        "priority": 2,
-        "schematic_color": "rgba(0, 0, 0, 0.000)",
+        "priority": 3,
+        "schematic_color": "rgb(150, 0, 200)",
         "track_width": 0.45,
         "tuning_profile": "",
         "via_diameter": 0.6,
         "via_drill": 0.3,
-        "wire_width": 6
+        "wire_width": 10
       }
     ],
     "meta": {
@@ -598,6 +634,10 @@
       {
         "netclass": "PWR",
         "pattern": "/VIN_REG"
+      },
+      {
+        "netclass": "PWR",
+        "pattern": "*/VIN_REG"
       },
       {
         "netclass": "PWR",
@@ -617,15 +657,31 @@
       },
       {
         "netclass": "PWR",
+        "pattern": "*/ESP_VIN"
+      },
+      {
+        "netclass": "SW",
         "pattern": "/BUCK_SW"
+      },
+      {
+        "netclass": "SW",
+        "pattern": "*/BUCK_SW"
       },
       {
         "netclass": "PWR",
         "pattern": "/SD_VCC"
       },
       {
+        "netclass": "PWR",
+        "pattern": "*/SD_VCC"
+      },
+      {
         "netclass": "HIGHCURRENT",
         "pattern": "/VBAT_IN"
+      },
+      {
+        "netclass": "HIGHCURRENT",
+        "pattern": "*/VBAT_IN"
       },
       {
         "netclass": "HIGHCURRENT",
@@ -637,7 +693,15 @@
       },
       {
         "netclass": "HIGHCURRENT",
+        "pattern": "*/PYRO_FUSED"
+      },
+      {
+        "netclass": "HIGHCURRENT",
         "pattern": "/PYRO_BUS"
+      },
+      {
+        "netclass": "HIGHCURRENT",
+        "pattern": "*/PYRO_BUS"
       },
       {
         "netclass": "HIGHCURRENT",
@@ -645,15 +709,235 @@
       },
       {
         "netclass": "HIGHCURRENT",
+        "pattern": "*/PY1_OUT"
+      },
+      {
+        "netclass": "HIGHCURRENT",
         "pattern": "/PY2_OUT"
+      },
+      {
+        "netclass": "HIGHCURRENT",
+        "pattern": "*/PY2_OUT"
       },
       {
         "netclass": "HIGHCURRENT",
         "pattern": "/PYRO_RTN"
       },
       {
+        "netclass": "HIGHCURRENT",
+        "pattern": "*/PYRO_RTN"
+      },
+      {
         "netclass": "GND",
         "pattern": "GND"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "/LC_P"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "*/LC_P"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "/LC_N"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "*/LC_N"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "/SG_P"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "*/SG_P"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "/SG_N"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "*/SG_N"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "/PT_SIG"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "*/PT_SIG"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "/PT_RTN"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "*/PT_RTN"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "/NTC_TOP"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "*/NTC_TOP"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "/NTC_RTN"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "*/NTC_RTN"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "/LC_P_F"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "*/LC_P_F"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "/LC_N_F"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "*/LC_N_F"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "/SG_P_F"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "*/SG_P_F"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "/SG_N_F"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "*/SG_N_F"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "/PT_P_F"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "*/PT_P_F"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "/PT_N_F"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "*/PT_N_F"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "/NTC_P_F"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "*/NTC_P_F"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "/NTC_N_F"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "*/NTC_N_F"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "/REF_P"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "*/REF_P"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "/REF_N"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "*/REF_N"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "/REFOUT"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "*/REFOUT"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "/ADC_CAPP"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "*/ADC_CAPP"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "/ADC_CAPN"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "*/ADC_CAPN"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "/VBAT_SENSE"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "*/VBAT_SENSE"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "/ARM_SENSE"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "*/ARM_SENSE"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "/PY1_CONT"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "*/PY1_CONT"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "/PY2_CONT"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "*/PY2_CONT"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "/BUCK_FB"
+      },
+      {
+        "netclass": "SENSE",
+        "pattern": "*/BUCK_FB"
       }
     ]
   },
@@ -791,8 +1075,36 @@
   },
   "sheets": [
     [
-      "6a1c3e52-7f0b-4d2e-9b61-3c8f2a7d5e10",
-      "Root"
+      "9929328b-661c-4f44-93eb-c5f097b9916e",
+      "test_stand_esp32"
+    ],
+    [
+      "e451cd8d-5474-5f28-b869-fbdbdd1acac2",
+      "POWER_IN"
+    ],
+    [
+      "f74e1c48-5b1b-5153-86ff-e7865685bda4",
+      "SENSORS"
+    ],
+    [
+      "17bec6a1-007d-5676-a701-9f31d91116bd",
+      "REGULATORS"
+    ],
+    [
+      "655d355a-3bbc-5b8b-91af-16b46e61e16e",
+      "ADC"
+    ],
+    [
+      "f595f680-05fe-5990-b554-545041271311",
+      "MCU_SD"
+    ],
+    [
+      "8a63ace3-299d-5040-8b18-a0a1f1b50eac",
+      "PYRO"
+    ],
+    [
+      "0211ddc3-192e-5519-b57d-7864472f8fc3",
+      "INDICATORS"
     ]
   ],
   "text_variables": {},
